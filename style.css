@@ -66,6 +66,26 @@ html, body {
   color: #fff; font-size: 18px; font-weight: 600; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 #fade.on { opacity: 1; pointer-events: auto; }
+.sidebar-footer {
+  position: sticky; bottom: -14px; margin: 14px -14px -14px; padding: 10px 14px 14px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  background: rgba(10, 14, 24, 0.96); border-top: 1px solid var(--panel-border);
+}
+.sidebar-footer button { font-size: 12px; padding: 6px 8px; }
+.sidebar-footer #resetSystem { grid-column: 1 / -1; }
+#dialog {
+  position: fixed; inset: 0; display: grid; place-items: center;
+  background: rgba(0, 0, 0, 0.45); z-index: 10;
+}
+#dialog[hidden] { display: none; }
+.dialog-box { position: relative; width: min(380px, calc(100vw - 32px)); padding: 20px; }
+.dialog-box h3 { margin: 0 0 6px; font-size: 18px; }
+.dialog-box p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.recipe {
+  margin: -4px 0 14px; padding: 12px 12px 0;
+  border: 1px solid var(--panel-border); border-radius: 10px; background: rgba(255, 255, 255, 0.03);
+}
+.recipe-title { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; font-weight: 600; }
 button.explore { width: 100%; padding: 11px; font-size: 15px; margin-bottom: 16px; }
 
 .panel {

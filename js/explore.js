@@ -6,6 +6,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNoise3D, fbm, generateRingTexture, generateSurface, hexToRgb01, makeSurfaceSampler, mulberry32 } from './textures.js';
 import { createStarfield } from './starfield.js';
 import { starColor } from './sun.js';
+import { hasClouds, hasSea, isGassy } from './state.js';
 
 // The sky comes from each planet's own air settings (thickness and color). No air = black sky, like our Moon.
 const FACTS = {
@@ -16,6 +17,7 @@ const FACTS = {
   earth: 'Walk far enough and the sun will set. Look for the stars at night!',
   ocean: 'Almost all water. Swim around to find an island!',
   gas: "Gas giants have no ground at all, so you're floating on the clouds!",
+  custom: 'A planet made from your own recipe!',
 };
 
 const HILLS = { rocky: 0.07, desert: 0.05, earth: 0.06, ocean: 0.05, ice: 0.05, lava: 0.06, gas: 0.006 };
@@ -166,19 +168,20 @@ export class Explorer {
     const scene = (this.scene = new THREE.Scene());
 
     // ----- Ground height and color, from the planet's own surface math -----
-    const sampler = makeSurfaceSampler(type, planet.color, planet.seed);
+    const sampler = makeSurfaceSampler(type, planet.color, planet.seed, planet.custom);
     const detailNoise = createNoise3D(planet.seed + 77);
-    const amp = HILLS[type] * R;
+    const gassy = (this.gassy = isGassy(planet));
+    const amp = (type === 'custom' ? (gassy ? 0.006 : 0.035 + 0.06 * (planet.custom?.mountains ?? 0)) : HILLS[type]) * R;
     const detailF = R * 0.08;
     const o = {};
     this.sample = (x, y, z) => {
       sampler(x, y, z, o);
       let e = o.elev;
-      if (type !== 'gas') e += fbm(detailNoise, x * detailF, y * detailF, z * detailF, 3) * 0.06;
+      if (!gassy) e += fbm(detailNoise, x * detailF, y * detailF, z * detailF, 3) * 0.06;
       o.radius = R + e * amp;
       return o;
     };
-    this.hasSea = type === 'earth' || type === 'ocean';
+    this.hasSea = hasSea(planet);
 
     // ----- The round ground (a "cube-sphere": six squares puffed out into a ball) -----
     const terrain = new THREE.Mesh(this.buildTerrain(R, 160), this.groundMaterial(type));
@@ -245,8 +248,8 @@ export class Explorer {
 
     // ----- Clouds overhead -----
     this.cloudMat = null;
-    if (this.hasSea && air > 0.05) {
-      const tex = cloudsTexture ?? generateSurface(type, planet.color, planet.seed, 1024).clouds;
+    if (hasClouds(planet) && air > 0.05) {
+      const tex = cloudsTexture ?? generateSurface(type, planet.color, planet.seed, 1024, planet.custom).clouds;
       this.cloudMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
       scene.add(new THREE.Mesh(new THREE.SphereGeometry(R * 1.08, 128, 64), this.cloudMat));
     }
@@ -372,7 +375,7 @@ diffuseColor.rgb *= (0.72 + 0.56 * tri(vWPos * 0.35, bw)) * (0.8 + 0.4 * tri(vWP
 
   addScenery(scene, type, planet, spawn) {
     const clearing = Math.cos(9 / this.R); // nothing within ~9 steps of where you land
-    if (type === 'gas') return;
+    if (this.gassy) return;
     const rnd = mulberry32(planet.seed + 5);
     const up = new THREE.Vector3(0, 1, 0);
     const d = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), s = new THREE.Vector3(), p = new THREE.Vector3();
@@ -407,8 +410,9 @@ diffuseColor.rgb *= (0.72 + 0.56 * tri(vWPos * 0.35, bw)) * (0.8 + 0.4 * tri(vWP
     rocks.count = n;
     scene.add(rocks);
 
-    // Trees on worlds with land and air: a trunk and a pointy crown, tinted from the land color.
-    if (!this.hasSea) return;
+    // Trees where there are plants: a trunk and a pointy crown, tinted from the land color.
+    const plants = type === 'earth' || type === 'ocean' || (type === 'custom' && (planet.custom?.plants ?? 0) > 0.3);
+    if (!plants) return;
     const TREES = 7000;
     const trunkGeo = new THREE.CylinderGeometry(0.12, 0.22, 1.8, 6).translate(0, 0.9, 0);
     const crownGeo = new THREE.ConeGeometry(1.1, 3.6, 7).translate(0, 3.4, 0);
@@ -418,7 +422,7 @@ diffuseColor.rgb *= (0.72 + 0.56 * tri(vWPos * 0.35, bw)) * (0.8 + 0.4 * tri(vWP
     for (let i = 0; i < TREES * 4 && n < TREES; i++) {
       const dir = randomDir();
       const smp = this.sample(dir.x, dir.y, dir.z);
-      if (!smp.land || smp.radius < this.R + 0.4) continue;
+      if (!smp.land || (this.hasSea && smp.radius < this.R + 0.4)) continue;
       if (dir.dot(spawn) > clearing) continue;
       const size = 0.7 + rnd() * 1.1;
       const spin = rnd() * 6.28;
@@ -442,14 +446,14 @@ diffuseColor.rgb *= (0.72 + 0.56 * tri(vWPos * 0.35, bw)) * (0.8 + 0.4 * tri(vWP
       const s = this.sample(d.x, d.y, d.z);
       fallback ??= d.clone();
       if (!this.hasSea) return d.clone();
-      if (s.land && s.radius > this.R + 0.5) return d.clone();
+      if (s.radius > this.R + 0.5) return d.clone();
     }
     return fallback;
   }
 
   update(dt) {
     const k = this.keys;
-    const gas = this.planet.type === 'gas';
+    const gas = this.gassy;
 
     // Keep "forward" flat along the ground as you walk around the ball.
     this.up.copy(this.dir);

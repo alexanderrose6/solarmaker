@@ -33,7 +33,12 @@
       <button id="addPlanet" class="primary">+ Add a planet</button>
       <button id="surprisePlanet" title="Make a random planet">Surprise me</button>
     </div>
-    <button id="resetSystem" class="quiet">Start over</button>
+    <div class="sidebar-footer">
+      <button id="saveFile" title="Download your solar system as a file">Save to file</button>
+      <button id="openFile" title="Open a solar system file">Open file</button>
+      <button id="resetSystem" title="Start a brand-new solar system">Start over</button>
+      <input id="openFileInput" type="file" accept=".json,application/json" hidden>
+    </div>
   </aside>
 
   <aside id="editor" class="panel" hidden>
@@ -64,6 +69,13 @@
       <b>Walk:</b> W A S D or arrow keys &nbsp;·&nbsp; <b>Run:</b> Shift &nbsp;·&nbsp; <b>Jump:</b> Space
     </div>
     <div class="crosshair"></div>
+  </div>
+  <div id="dialog" hidden>
+    <div class="panel dialog-box" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+      <h3 id="dialogTitle"></h3>
+      <p id="dialogText"></p>
+      <div id="dialogButtons" class="actions"></div>
+    </div>
   </div>
   <div id="fade"><span id="fadeText"></span></div>
 

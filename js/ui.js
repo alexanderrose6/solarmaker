@@ -1,5 +1,5 @@
 // The panels: the list of your star and planets on the left, and the editor on the right.
-import { PLANET_TYPES, STAR_PRESETS, kelvinHex, randomName, randomSeed, starKind, typeInfo } from './state.js';
+import { INGREDIENTS, PLANET_TYPES, STAR_PRESETS, isValidSystem, kelvinHex, randomName, randomSeed, recipeFrom, starKind, typeInfo } from './state.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -44,6 +44,23 @@ function nameRow(value, onChange) {
   return el('div', { className: 'name-row' }, [input, dice]);
 }
 
+// The game's own question box (some browser windows silently block pop-up questions).
+export function ask(title, text, buttons) {
+  return new Promise((resolve) => {
+    const box = $('#dialog');
+    $('#dialogTitle').textContent = title;
+    $('#dialogText').textContent = text;
+    const row = $('#dialogButtons');
+    row.replaceChildren(...buttons.map((b) => {
+      const btn = el('button', { textContent: b.label, className: b.className ?? '' });
+      btn.addEventListener('click', () => { box.hidden = true; resolve(b.value); });
+      return btn;
+    }));
+    box.hidden = false;
+    row.firstChild?.focus();
+  });
+}
+
 export function setupUI(system, api) {
   let selected = null;
 
@@ -55,8 +72,44 @@ export function setupUI(system, api) {
   $('#starItem').addEventListener('click', () => api.select({ kind: 'sun' }));
   $('#addPlanet').addEventListener('click', () => api.addPlanet(false));
   $('#surprisePlanet').addEventListener('click', () => api.addPlanet(true));
-  $('#resetSystem').addEventListener('click', () => {
-    if (confirm('Start over with a brand-new solar system? Your star and planets will be replaced.')) api.reset();
+  $('#resetSystem').addEventListener('click', async () => {
+    const kind = await ask(
+      'Start over?',
+      'Your star and all your planets will be replaced. (Want to keep them? Press Cancel, then "Save to file" first.)',
+      [
+        { label: 'Just a star', value: 'empty', className: 'primary' },
+        { label: 'Example planets', value: 'example' },
+        { label: 'Cancel', value: null },
+      ],
+    );
+    if (kind) api.reset(kind);
+  });
+
+  // Save to a file / open a file, so a solar system can be kept forever or moved to another computer.
+  $('#saveFile').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(system, null, 2)], { type: 'application/json' });
+    const a = el('a', { href: URL.createObjectURL(blob), download: (system.name || 'solar-system').replace(/[^\w '-]+/g, '') + '.json' });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+  const fileInput = $('#openFileInput');
+  $('#openFile').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!isValidSystem(data)) throw new Error('not a solar system');
+      const ok = await ask('Open this solar system?', `"${data.name}" will replace the one on screen.`, [
+        { label: 'Open it', value: true, className: 'primary' }, { label: 'Cancel', value: false },
+      ]);
+      if (ok) api.load(data);
+    } catch {
+      ask("That file didn't work", 'Pick a file that was made with "Save to file".', [{ label: 'OK', value: null, className: 'primary' }]);
+    }
   });
   $('#editorClose').addEventListener('click', () => api.deselect());
 
@@ -142,7 +195,13 @@ export function setupUI(system, api) {
     const types = el('div', { className: 'chips' }, PLANET_TYPES.map((t) => {
       const b = el('button', { className: t.id === p.type ? 'on' : '', title: t.hint }, [el('span', { className: 'sw', style: `background:${t.color}` }), t.label]);
       b.addEventListener('click', () => {
-        p.type = t.id; p.color = t.color; p.atmosphere = t.atmosphere; p.atmoColor = t.atmoColor;
+        if (t.id === 'custom') {
+          // Start the recipe from whatever the planet is now, so you can add or remove things from it.
+          const { color, custom } = recipeFrom(p);
+          p.type = 'custom'; p.color = color; p.custom = custom;
+        } else {
+          p.type = t.id; p.color = t.color; p.atmosphere = t.atmosphere; p.atmoColor = t.atmoColor;
+        }
         changed(); showEditor(selected);
       });
       return b;
@@ -178,7 +237,38 @@ export function setupUI(system, api) {
     const fly = el('button', { textContent: 'Fly to it' });
     fly.addEventListener('click', () => api.focus({ kind: 'planet', id: p.id }));
     const del = el('button', { className: 'danger', textContent: 'Delete' });
-    del.addEventListener('click', () => { if (confirm(`Delete ${p.name}? This can't be undone.`)) api.deletePlanet(p.id); });
+    del.addEventListener('click', async () => {
+      const yes = await ask(`Delete ${p.name}?`, "This can't be undone.", [
+        { label: 'Delete', value: true, className: 'danger' }, { label: 'Cancel', value: false, className: 'primary' },
+      ]);
+      if (yes) api.deletePlanet(p.id);
+    });
+
+    // "Mix your own": a dial for every ingredient, plus colors for water and lava.
+    let recipe = null;
+    if (p.type === 'custom') {
+      p.custom ??= recipeFrom({ ...p, type: 'rocky' }).custom;
+      const c = p.custom;
+      const waterColor = el('input', { type: 'color', value: c.waterColor });
+      const lavaColor = el('input', { type: 'color', value: c.lavaColor });
+      const waterField = field('Water color', waterColor);
+      const lavaField = field('Lava color', lavaColor);
+      const refresh = () => { waterField.hidden = !(c.water > 0); lavaField.hidden = !(c.lava > 0); };
+      waterColor.addEventListener('input', () => { c.waterColor = waterColor.value; changed(); });
+      lavaColor.addEventListener('input', () => { c.lavaColor = lavaColor.value; changed(); });
+      const dials = INGREDIENTS.map((ing) => {
+        const s = slider({
+          min: 0, max: 100, step: 1, whole: true, value: Math.round((c[ing.id] ?? 0) * 100),
+          onInput: (v) => { c[ing.id] = Math.min(v, 100) / 100; refresh(); changed(); },
+        });
+        return field(ing.label, s.input, { output: el('span', {}, [s.out, '%']), hint: ing.hint });
+      });
+      refresh();
+      recipe = el('div', { className: 'recipe' }, [
+        el('div', { className: 'recipe-title', textContent: 'Your recipe' }),
+        ...dials, waterField, lavaField,
+      ]);
+    }
 
     const explore = el('button', { className: 'primary explore', textContent: 'Explore planet' });
     explore.addEventListener('click', () => api.explore(p.id));
@@ -189,6 +279,7 @@ export function setupUI(system, api) {
       explore,
       field('Name', nameRow(p.name, (v) => { p.name = v; changed(); editorTitle().textContent = v; })),
       field('Surface', types),
+      recipe,
       field(info.colorLabel, color),
       field('Size', size.input, { output: size.out }),
       field('Distance from star', dist.input, { output: dist.out, hint: 'Closer planets zoom around faster, just like in our real solar system.' }),

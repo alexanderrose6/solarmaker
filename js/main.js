@@ -9,7 +9,7 @@ import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { createStarfield } from './starfield.js';
 import { SunView } from './sun.js';
 import { PlanetView } from './planet.js';
-import { loadSystem, newPlanet, saveSoon, starterSystem } from './state.js';
+import { emptySystem, loadSystem, newPlanet, saveSoon, starterSystem, withDefaults } from './state.js';
 import { setupUI } from './ui.js';
 import { Explorer } from './explore.js';
 
@@ -246,19 +246,25 @@ const ui = setupUI(system, {
     select(null, false);
     viewWhole();
   },
-  reset: () => {
-    Object.assign(system, starterSystem());
-    buildAll();
-    ui.reload();
-    select(null, false);
-    viewWhole();
-    save();
-  },
+  reset: (kind) => replaceSystem(kind === 'empty' ? emptySystem() : starterSystem()),
+  load: (data) => replaceSystem(data),
   togglePause: () => (paused = !paused),
   setSpeed: (s) => { speed = s; },
   viewWhole: () => viewWhole(),
   explore: (id) => explore(id),
 });
+
+// Swap in a whole new solar system (start over, or open from a file).
+function replaceSystem(data) {
+  for (const key of Object.keys(system)) delete system[key];
+  Object.assign(system, data);
+  system.planets.forEach(withDefaults);
+  buildAll();
+  ui.reload();
+  select(null, false);
+  viewWhole();
+  save();
+}
 
 // ---------- Explore mode (walk on a planet) ----------
 const explorer = new Explorer(renderer, pixelRatio);

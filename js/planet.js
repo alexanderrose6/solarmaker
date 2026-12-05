@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { generateRingTexture, generateSurface, hexToRgb01, mulberry32 } from './textures.js';
+import { hasClouds } from './state.js';
 
 const sphereGeo = new THREE.SphereGeometry(1, 128, 64);
 const moonGeo = new THREE.SphereGeometry(1, 48, 24);
@@ -97,12 +98,15 @@ export class PlanetView {
     const sizeChanged = force || d.size !== L.size;
     const typeChanged = force || d.type !== L.type;
     const ringsChanged = force || d.rings !== L.rings || d.ringColor !== L.ringColor || d.seed !== L.seed;
+    const recipe = JSON.stringify(d.custom ?? null);
+    const recipeChanged = recipe !== this.lastRecipe;
+    this.lastRecipe = recipe;
 
-    if (typeChanged || d.color !== L.color || d.seed !== L.seed) {
+    if (typeChanged || recipeChanged || d.color !== L.color || d.seed !== L.seed) {
       this.texDirtyAt = performance.now(); // repainted shortly, by main.js
       if (!this.textures) this.material.color.set(d.color);
     }
-    if (typeChanged) this.buildClouds();
+    if (typeChanged || (recipeChanged && !!this.clouds !== hasClouds(d))) this.buildClouds();
     if (typeChanged || sizeChanged || d.atmosphere !== L.atmosphere || d.atmoColor !== L.atmoColor) this.updateAir();
     if (sizeChanged) {
       this.body.scale.setScalar(d.size);
@@ -120,7 +124,7 @@ export class PlanetView {
 
   regenTextures() {
     const d = this.data;
-    const tex = generateSurface(d.type, d.color, d.seed);
+    const tex = generateSurface(d.type, d.color, d.seed, 1024, d.type === 'custom' ? d.custom : null);
     this.disposeTextures();
     this.textures = tex;
     const m = this.material;
@@ -146,7 +150,7 @@ export class PlanetView {
     const d = this.data;
     if (this.clouds) { this.spinGroup.remove(this.clouds); this.clouds.material.dispose(); this.clouds = null; }
 
-    if (d.type === 'earth' || d.type === 'ocean') {
+    if (hasClouds(d)) {
       this.clouds = new THREE.Mesh(sphereGeo, new THREE.MeshStandardMaterial({
         map: this.textures?.clouds ?? null, transparent: true, depthWrite: false, roughness: 1, opacity: this.textures?.clouds ? 1 : 0,
       }));

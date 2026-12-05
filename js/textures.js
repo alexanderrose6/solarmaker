@@ -120,7 +120,8 @@ function toTexture(c, srgb) {
  * Used both to paint the planet seen from space and to build the ground you walk on,
  * so the two always match. Call sample(px, py, pz, out) with a point on the unit sphere.
  */
-export function makeSurfaceSampler(type, hex, seed) {
+export function makeSurfaceSampler(type, hex, seed, custom) {
+  if (type === 'custom') return makeCustomSampler(hex, seed, custom ?? {});
   const n = createNoise3D(seed);
   const n2 = createNoise3D(seed + 1013);
   const rnd = mulberry32(seed + 7);
@@ -264,11 +265,11 @@ export function makeSurfaceSampler(type, hex, seed) {
  * Paint a planet surface. Returns textures for color, bumps, shininess,
  * and (for some types) glow and clouds.
  */
-export function generateSurface(type, hex, seed, width = 1024) {
+export function generateSurface(type, hex, seed, width = 1024, custom = null) {
   const W = width, H = width / 2;
-  const sample = makeSurfaceSampler(type, hex, seed);
-  const hasClouds = type === 'earth' || type === 'ocean';
-  const hasGlow = type === 'lava';
+  const sample = makeSurfaceSampler(type, hex, seed, custom);
+  const hasClouds = type === 'earth' || type === 'ocean' || (type === 'custom' && (custom?.clouds ?? 0) > 0);
+  const hasGlow = type === 'lava' || (type === 'custom' && (custom?.lava ?? 0) > 0);
 
   const mapC = canvas(W, H), bumpC = canvas(W, H), roughC = canvas(W, H);
   const mapI = mapC.getContext('2d').createImageData(W, H);
@@ -317,6 +318,95 @@ export function generateSurface(type, hex, seed, width = 1024) {
   if (hasGlow) { glowC.getContext('2d').putImageData(glowI, 0, 0); out.glow = toTexture(glowC, true); }
   if (hasClouds) { cloudC.getContext('2d').putImageData(cloudI, 0, 0); out.clouds = toTexture(cloudC, true); }
   return out;
+}
+
+// "Mix your own": every ingredient is a dial from 0 to 1, layered on one landscape.
+function makeCustomSampler(hex, seed, m) {
+  const n = createNoise3D(seed);
+  const n2 = createNoise3D(seed + 1013);
+  const rnd = mulberry32(seed + 7);
+  const [lr, lg, lb] = hexToRgb01(hex);
+  const [wr, wg, wb] = hexToRgb01(m.waterColor || '#1b5f8f');
+  const [vr, vg, vb] = hexToRgb01(m.lavaColor || '#ff6a1a');
+  const water = clamp01(m.water || 0), mtn = clamp01(m.mountains || 0), ice = clamp01(m.ice || 0);
+  const lava = clamp01(m.lava || 0), dunes = clamp01(m.dunes || 0), bands = clamp01(m.bands || 0);
+  const clouds = clamp01(m.clouds || 0), plants = clamp01(m.plants || 0);
+  const relief = (0.35 + 0.9 * mtn) * (1 - bands * 0.9);
+  const sea = water > 0 ? (water - 0.5) * 0.7 * relief : -1e9; // more water = higher sea level
+  const bandFreq = 20 + rnd() * 14, phase = rnd() * 10;
+
+  return function sample(px, py, pz, out) {
+    const alat = Math.abs(py);
+    const w = fbm(n, px * 1.3 + 3.1, py * 1.3 - 1.7, pz * 1.3 + 0.4, 3);
+    const h = fbm(n, px * 1.5 + w * 0.8, py * 1.5 + w * 0.8, pz * 1.5 + w * 0.8, 6);
+    const ridge = 1 - Math.abs(n2(px * 3 + w, py * 3 + w, pz * 3 + w));
+    const elev = (h + (ridge - 0.7) * 0.3 * mtn) * relief;
+    let r, g, b, rough = 0.9, height, er = 0, eg = 0, eb = 0, isWater = false, land = false;
+
+    if (elev < sea) {
+      const depth = clamp01(((sea - elev) / Math.max(relief, 0.05)) * 3);
+      r = lerp(wr * 0.9 + 0.08, wr * 0.2, depth); g = lerp(wg * 0.9 + 0.12, wg * 0.2, depth); b = lerp(wb * 0.9 + 0.1, wb * 0.3, depth);
+      rough = 0.28; height = 0.4; isWater = true;
+    } else {
+      const floor = water > 0 ? sea : -0.5 * relief;
+      const e = clamp01((elev - floor) / Math.max(0.8 * relief, 0.05)); // 0 = lowland, 1 = peak
+      const detail = 0.85 + 0.3 * fbm(n2, px * 12, py * 12, pz * 12, 2);
+      r = lr; g = lg; b = lb;
+      const green = plants * (1 - smooth(0.25, 0.6, e)) * 0.7;
+      r = lerp(r, 0.16, green); g = lerp(g, 0.34, green); b = lerp(b, 0.1, green);
+      if (dunes > 0) {
+        const k = 1 + (Math.sin(px * 26 + pz * 17 + w * 8) * 0.5) * 0.35 * dunes;
+        r *= k; g *= k; b *= k;
+      }
+      const rock = smooth(0.45, 0.8, e) * mtn;
+      r = lerp(r, 0.38, rock); g = lerp(g, 0.35, rock); b = lerp(b, 0.32, rock);
+      const snow = smooth(0.82, 0.95, e) * mtn;
+      r = lerp(r, 0.93, snow); g = lerp(g, 0.95, snow); b = lerp(b, 0.97, snow);
+      const k = (0.65 + 0.5 * e) * detail;
+      r *= k; g *= k; b *= k;
+      height = 0.45 + e * 0.55;
+      land = plants > 0.3 && e < 0.7;
+      if (lava > 0) {
+        const cr = 1 - Math.abs(n2(px * 3 + w * 2, py * 3 + w * 2, pz * 3 + w * 2));
+        let glow = smooth(0.95 - 0.08 * lava, 0.995, cr) * lava;
+        if (water <= 0) glow = Math.max(glow, smooth(0.22 * lava, 0, e) * lava);
+        er = vr * glow; eg = vg * glow; eb = vb * glow;
+        r = lerp(r, vr * 0.6, glow); g = lerp(g, vg * 0.6, glow); b = lerp(b, vb * 0.6, glow);
+        height *= 1 - glow * 0.5;
+      }
+    }
+    if (bands > 0) {
+      const turb = fbm(n, px * 2, py * 7, pz * 2, 4);
+      const b1 = 0.5 + 0.5 * Math.sin((py + turb * 0.035) * bandFreq + phase);
+      r = lerp(r, lerp(lr * 0.45, lr, b1), bands);
+      g = lerp(g, lerp(lg * 0.45, lg, b1), bands);
+      b = lerp(b, lerp(lb * 0.45, lb, b1), bands);
+    }
+    let frozen = 0;
+    if (ice > 0) {
+      const edge = 1 - ice * 0.9;
+      frozen = ice >= 0.99 ? 1 : smooth(edge, edge + 0.06, alat + fbm(n2, px * 4, py * 4, pz * 4, 3) * 0.08);
+      const crack = smooth(0.94, 0.99, 1 - Math.abs(fbm(n2, px * 4 + w, py * 4 + w, pz * 4 + w, 2))) * frozen;
+      r = lerp(r, 0.9 - crack * 0.35, frozen); g = lerp(g, 0.94 - crack * 0.3, frozen); b = lerp(b, 0.98 - crack * 0.2, frozen);
+      rough = lerp(rough, 0.4, frozen);
+      er *= 1 - frozen; eg *= 1 - frozen; eb *= 1 - frozen;
+      if (frozen > 0.5) { isWater = false; land = false; }
+    }
+    let cloud = 0;
+    if (clouds > 0) {
+      const c = fbm(n2, px * 2.2 + w * 1.5 + 30, py * 3.6 + w, pz * 2.2 + w * 1.5, 5);
+      const t = 0.5 - clouds * 0.6;
+      cloud = smooth(t, t + 0.3, c) * 0.9;
+    }
+    out.r = clamp01(r); out.g = clamp01(g); out.b = clamp01(b);
+    out.height = height; out.rough = rough; out.cloud = cloud;
+    out.er = er; out.eg = eg; out.eb = eb;
+    // Height compared with sea level (frozen seas are solid ice you can walk on).
+    out.elev = water > 0 ? (elev - sea) / Math.max(relief, 0.05) * 0.6 : elev / Math.max(relief, 0.05) * 0.6 * (1 - bands * 0.9);
+    if (frozen > 0.5 && out.elev < 0.01) out.elev = 0.01;
+    out.land = land; out.water = isWater;
+    return out;
+  };
 }
 
 // Rings: a strip of dusty bands with gaps, wrapped around the planet.
