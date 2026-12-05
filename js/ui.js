@@ -18,9 +18,9 @@ function field(label, control, { output, hint } = {}) {
 // A slider plus a number box. The slider covers the usual range; the box takes ANY number
 // (no upper limit), so you can type 500 moons or a planet 100 times bigger.
 function slider({ min, max, step, value, onInput, toSlider = (v) => v, fromSlider = (v) => v, whole = false }) {
-  const box = el('input', { type: 'number', className: 'num', min, step: whole ? 1 : 'any', value });
-  const input = el('input', { type: 'range', min: toSlider(min), max: toSlider(max), step, value: toSlider(value) });
   const clean = (v) => (whole ? Math.round(v) : Math.round(v * 100) / 100);
+  const box = el('input', { type: 'number', className: 'num', min, step: whole ? 1 : 'any', value: clean(value) });
+  const input = el('input', { type: 'range', min: toSlider(min), max: toSlider(max), step, value: toSlider(value) });
   input.addEventListener('input', () => {
     const v = clean(fromSlider(parseFloat(input.value)));
     box.value = v;
@@ -141,7 +141,10 @@ export function setupUI(system, api) {
 
     const types = el('div', { className: 'chips' }, PLANET_TYPES.map((t) => {
       const b = el('button', { className: t.id === p.type ? 'on' : '', title: t.hint }, [el('span', { className: 'sw', style: `background:${t.color}` }), t.label]);
-      b.addEventListener('click', () => { p.type = t.id; p.color = t.color; changed(); showEditor(selected); });
+      b.addEventListener('click', () => {
+        p.type = t.id; p.color = t.color; p.atmosphere = t.atmosphere; p.atmoColor = t.atmoColor;
+        changed(); showEditor(selected);
+      });
       return b;
     }));
 
@@ -155,6 +158,16 @@ export function setupUI(system, api) {
 
     const ringBox = el('input', { type: 'checkbox', checked: p.rings });
     const ringColor = el('input', { type: 'color', value: p.ringColor });
+    const airWord = (a) => (a <= 0 ? 'No air' : a < 0.35 ? 'Very thin' : a < 0.8 ? 'Thin' : a < 1.3 ? 'Like Earth' : a < 2.5 ? 'Thick' : 'Super thick');
+    const airWordEl = el('span', { textContent: airWord(p.atmosphere) });
+    const airColor = el('input', { type: 'color', value: p.atmoColor });
+    const airColorField = field('Air color', airColor, { hint: 'The color of the sky when you explore, and the glow around the planet from space.' });
+    airColorField.hidden = p.atmosphere <= 0;
+    const air = slider({
+      min: 0, max: 4, step: 0.05, value: p.atmosphere,
+      onInput: (v) => { p.atmosphere = v; airWordEl.textContent = airWord(v); airColorField.hidden = v <= 0; changed(); },
+    });
+    airColor.addEventListener('input', () => { p.atmoColor = airColor.value; changed(); });
     const ringColorField = field('Ring color', ringColor);
     ringColorField.hidden = !p.rings;
     ringBox.addEventListener('change', () => { p.rings = ringBox.checked; ringColorField.hidden = !p.rings; changed(); });
@@ -181,6 +194,11 @@ export function setupUI(system, api) {
       field('Distance from star', dist.input, { output: dist.out, hint: 'Closer planets zoom around faster, just like in our real solar system.' }),
       field('Tilt', tilt.input, { output: tilt.out, hint: 'Earth leans over about 23°. That is why we have seasons!' }),
       field('Moons', moons.input, { output: moons.out }),
+      field('Atmosphere (air)', air.input, {
+        output: el('span', {}, [airWordEl, ' ', air.out]),
+        hint: 'No air means a black sky, like on our Moon. Thick air makes a bright, hazy sky.',
+      }),
+      airColorField,
       el('div', { className: 'field' }, el('label', { className: 'toggle' }, [ringBox, 'Rings'])),
       ringColorField,
       el('div', { className: 'actions' }, [reshuffle, fly, del]),

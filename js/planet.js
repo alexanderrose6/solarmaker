@@ -9,12 +9,9 @@ const moonGeo = new THREE.SphereGeometry(1, 48, 24);
 // Orbit speed: closer planets go faster (like Kepler's law). A planet 30 away takes ~20 s per lap at 1×.
 const ORBIT_K = ((Math.PI * 2) / 20) * Math.pow(30, 1.5);
 
-const ATMOSPHERES = {
-  earth: { color: [0.35, 0.62, 1.0], strength: 1.5 },
-  ocean: { color: [0.4, 0.68, 1.0], strength: 1.6 },
-  desert: { color: [0.95, 0.65, 0.42], strength: 0.6 },
-  gas: { color: null, strength: 0.9 }, // uses the planet's own color
-};
+// How strongly the air glows from space: thin air is a faint rim, thick air a bright, wide halo.
+export const airGlow = (a) => 1.6 * (1 - Math.exp(-1.3 * a)) + 0.15 * a;
+const airScale = (a) => 1.015 + 0.02 * Math.min(a, 5);
 
 const atmoVertex = /* glsl */ `
 #include <common>
@@ -105,11 +102,11 @@ export class PlanetView {
       this.texDirtyAt = performance.now(); // repainted shortly, by main.js
       if (!this.textures) this.material.color.set(d.color);
     }
-    if (typeChanged || (d.type === 'gas' && d.color !== L.color)) this.buildAtmosphere();
+    if (typeChanged) this.buildClouds();
+    if (typeChanged || sizeChanged || d.atmosphere !== L.atmosphere || d.atmoColor !== L.atmoColor) this.updateAir();
     if (sizeChanged) {
       this.body.scale.setScalar(d.size);
       if (this.clouds) this.clouds.scale.setScalar(d.size * 1.012);
-      if (this.atmo) this.atmo.scale.setScalar(d.size * 1.035);
     }
     if (ringsChanged || sizeChanged) this.buildRing();
     if (force || d.moons !== L.moons || sizeChanged || ringsChanged) this.buildMoons();
@@ -145,10 +142,9 @@ export class PlanetView {
     this.texDirtyAt = 0;
   }
 
-  buildAtmosphere() {
+  buildClouds() {
     const d = this.data;
     if (this.clouds) { this.spinGroup.remove(this.clouds); this.clouds.material.dispose(); this.clouds = null; }
-    if (this.atmo) { this.tiltGroup.remove(this.atmo); this.atmo.material.dispose(); this.atmo = null; }
 
     if (d.type === 'earth' || d.type === 'ocean') {
       this.clouds = new THREE.Mesh(sphereGeo, new THREE.MeshStandardMaterial({
@@ -158,20 +154,30 @@ export class PlanetView {
       this.clouds.userData.pick = { kind: 'planet', id: d.id };
       this.spinGroup.add(this.clouds);
     }
-    const a = ATMOSPHERES[d.type];
-    if (a) {
-      const rgb = a.color ?? hexToRgb01(d.color).map((v) => Math.min(1, v * 0.8 + 0.25));
+  }
+
+  // The glowing layer of air, from the planet's own thickness and color settings.
+  updateAir() {
+    const d = this.data;
+    const a = Math.max(0, d.atmosphere || 0);
+    if (a <= 0.001) {
+      if (this.atmo) { this.tiltGroup.remove(this.atmo); this.atmo.material.dispose(); this.atmo = null; }
+      return;
+    }
+    if (!this.atmo) {
       this.atmo = new THREE.Mesh(sphereGeo, new THREE.ShaderMaterial({
-        uniforms: { uColor: { value: new THREE.Color(...rgb) }, uStrength: { value: a.strength } },
+        uniforms: { uColor: { value: new THREE.Color() }, uStrength: { value: 1 } },
         vertexShader: atmoVertex,
         fragmentShader: atmoFragment,
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       }));
-      this.atmo.scale.setScalar(d.size * 1.035);
       this.tiltGroup.add(this.atmo);
     }
+    this.atmo.material.uniforms.uColor.value.setRGB(...hexToRgb01(d.atmoColor), THREE.SRGBColorSpace);
+    this.atmo.material.uniforms.uStrength.value = airGlow(a);
+    this.atmo.scale.setScalar(d.size * airScale(a));
   }
 
   buildRing() {

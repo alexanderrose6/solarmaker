@@ -177,9 +177,12 @@ function updateCamera(dt) {
 // Click a planet (or close to one; small faraway planets are hard to hit exactly).
 const raycaster = new THREE.Raycaster();
 let downAt = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerdown', (e) => { downAt = explorer.active ? null : [e.clientX, e.clientY]; });
 renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+  // While exploring, clicks are for looking around: never pick a planet in the hidden space view.
+  const start = downAt;
+  downAt = null;
+  if (explorer.active || tween || !start || Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 5) return;
   const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const pickables = [sunView.mesh];
@@ -187,7 +190,8 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   const hit = raycaster.intersectObjects(pickables, false)[0];
   if (hit) return select(hit.object.userData.pick);
 
-  let best = null, bestD = 22;
+  // Tiny faraway planets: a near miss still counts, but only a very near one (no surprise trips).
+  let best = null, bestD = 12;
   for (const [id, v] of planetViews) {
     const s = v.anchor.position.clone().project(camera);
     if (s.z > 1) continue;
@@ -269,6 +273,7 @@ async function explore(id) {
   // A quick fade in the planet's own color (never a black screen) while the ground is built.
   fade.style.background = `radial-gradient(circle, ${p.color}, #0b0f18 140%)`;
   document.getElementById('fadeText').textContent = `Landing on ${p.name}…`;
+  document.activeElement?.blur?.(); // so Space/arrow keys can't press a hidden button
   fade.classList.add('on');
   await wait(350);
   await nextFrame();
@@ -277,6 +282,7 @@ async function explore(id) {
   document.getElementById('exploreFact').textContent = fact;
   renderPass.scene = explorer.scene;
   renderPass.camera = explorer.camera;
+  controls.enabled = false; // dragging to look must not also turn the hidden space camera
   document.body.classList.add('exploring');
   document.getElementById('exploreHud').hidden = false;
   await nextFrame();
@@ -284,6 +290,7 @@ async function explore(id) {
 }
 
 explorer.onExit = () => {
+  controls.enabled = !tween;
   renderPass.scene = scene;
   renderPass.camera = camera;
   document.body.classList.remove('exploring');

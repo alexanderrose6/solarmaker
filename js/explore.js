@@ -7,20 +7,12 @@ import { createNoise3D, fbm, generateRingTexture, generateSurface, hexToRgb01, m
 import { createStarfield } from './starfield.js';
 import { starColor } from './sun.js';
 
-// Sky colors by planet type. Rocky and ice worlds have no air, so their sky stays black (like our Moon).
-const SKIES = {
-  earth: { zenith: [0.1, 0.3, 0.78], horizon: [0.62, 0.76, 0.95], strength: 1 },
-  ocean: { zenith: [0.08, 0.28, 0.75], horizon: [0.6, 0.78, 0.96], strength: 1 },
-  desert: { zenith: [0.42, 0.3, 0.22], horizon: [0.86, 0.66, 0.46], strength: 0.85 },
-  lava: { zenith: [0.1, 0.035, 0.02], horizon: [0.42, 0.15, 0.06], strength: 0.7 },
-  gas: { zenith: null, horizon: null, strength: 0.9 }, // tinted by the planet's own color
-};
-
+// The sky comes from each planet's own air settings (thickness and color). No air = black sky, like our Moon.
 const FACTS = {
-  rocky: 'No air here, so the sky is black even in the daytime!',
-  ice: 'Frozen solid. No air, so the sky stays black and full of stars.',
-  lava: "That orange glow is melted rock. Smoke turns the sky red.",
-  desert: 'Dust in the air turns the sky a butterscotch color, like on Mars.',
+  rocky: 'Rocky ground under a sky made by its air.',
+  ice: 'Frozen solid. Brrr!',
+  lava: "That orange glow is melted rock. Don't step in it!",
+  desert: 'Dust in the air colors the sky, like on Mars.',
   earth: 'Walk far enough and the sun will set. Look for the stars at night!',
   ocean: 'Almost all water. Swim around to find an island!',
   gas: "Gas giants have no ground at all, so you're floating on the clouds!",
@@ -221,22 +213,17 @@ export class Explorer {
     sunLight.position.copy(this.sunDir).multiplyScalar(1000);
     scene.add(sunLight);
 
-    const sky = SKIES[type];
-    let zenith, horizon;
-    if (sky && type === 'gas') {
-      const c = hexToRgb01(planet.color);
-      zenith = c.map((v) => v * 0.35);
-      horizon = c.map((v) => Math.min(1, v * 0.75 + 0.1));
-    } else if (sky) {
-      ({ zenith, horizon } = sky);
-    }
-    const strength = sky ? sky.strength : 0;
+    // Air: thicker = brighter, hazier sky; the color is whatever Theo picked.
+    const air = (this.air = Math.max(0, planet.atmosphere || 0));
+    const strength = 1 - Math.exp(-1.6 * air);
+    const airColor = new THREE.Color().setRGB(...hexToRgb01(planet.atmoColor || '#5c9cf5'), THREE.SRGBColorSpace);
     const tint = sColor.clone().lerp(new THREE.Color(1, 1, 1), 0.6);
-    this.zenith = new THREE.Color(...(zenith ?? [0, 0, 0])).multiply(tint);
-    this.horizon = new THREE.Color(...(horizon ?? [0, 0, 0])).multiply(tint);
+    this.zenith = airColor.clone().multiplyScalar(0.85).multiply(tint);
+    this.horizon = airColor.clone().lerp(new THREE.Color(1, 1, 1), 0.55).multiply(tint);
     this.skyStrength = strength;
 
-    this.hemi = new THREE.HemisphereLight(sky ? this.horizon.clone() : new THREE.Color(0.35, 0.38, 0.48), new THREE.Color(0.25, 0.2, 0.15), 1.5);
+    const neutral = new THREE.Color(0.35, 0.38, 0.48);
+    this.hemi = new THREE.HemisphereLight(neutral.clone().lerp(this.horizon, strength), new THREE.Color(0.25, 0.2, 0.15), 1.5);
     scene.add(this.hemi);
 
     // ----- Sky dome, stars, the star in the sky -----
@@ -253,11 +240,12 @@ export class Explorer {
       side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }));
     scene.add(this.sky);
-    if (strength > 0) scene.fog = new THREE.FogExp2(this.horizon.clone(), (0.7 / R) * strength * (type === 'gas' ? 0.45 : 1));
+    // Haze grows with thickness (capped so you can always see a few steps ahead).
+    if (air > 0) scene.fog = new THREE.FogExp2(this.horizon.clone(), (0.7 / R) * Math.min(air, 8) * (type === 'gas' ? 0.45 : 1));
 
     // ----- Clouds overhead -----
     this.cloudMat = null;
-    if (this.hasSea) {
+    if (this.hasSea && air > 0.05) {
       const tex = cloudsTexture ?? generateSurface(type, planet.color, planet.seed, 1024).clouds;
       this.cloudMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
       scene.add(new THREE.Mesh(new THREE.SphereGeometry(R * 1.08, 128, 64), this.cloudMat));
@@ -305,6 +293,8 @@ export class Explorer {
     this.keys.clear();
     this.active = true;
     this.update(0);
+    if (air <= 0) return 'No air here, so the sky is black even in the daytime!';
+    if (air >= 2.5) return 'Super thick air! Everything far away fades into the haze.';
     return FACTS[type];
   }
 

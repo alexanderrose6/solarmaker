@@ -3,13 +3,14 @@
 const STORAGE_KEY = 'solarSystemMaker.v1';
 
 export const PLANET_TYPES = [
-  { id: 'rocky', label: 'Rocky', color: '#8f8175', colorLabel: 'Rock color', hint: 'Craggy rock, like Mercury or Mars' },
-  { id: 'desert', label: 'Desert', color: '#c98d52', colorLabel: 'Sand color', hint: 'Dusty dunes and deep canyons' },
-  { id: 'earth', label: 'Earth-like', color: '#4d7a36', colorLabel: 'Land color', hint: 'Oceans, continents, clouds and ice caps' },
-  { id: 'ocean', label: 'Ocean', color: '#1b6aa5', colorLabel: 'Water color', hint: 'Almost all water, with a few islands' },
-  { id: 'ice', label: 'Ice', color: '#a9c7dc', colorLabel: 'Ice color', hint: 'Frozen solid and full of cracks' },
-  { id: 'lava', label: 'Lava', color: '#ff6a1a', colorLabel: 'Lava glow', hint: 'Glowing rivers of melted rock' },
-  { id: 'gas', label: 'Gas giant', color: '#c9a57a', colorLabel: 'Cloud color', hint: 'Huge, stormy and striped, like Jupiter' },
+  // atmosphere: 0 = no air (black sky), 1 = like Earth, bigger = thicker and hazier. atmoColor = color of the air.
+  { id: 'rocky', label: 'Rocky', color: '#8f8175', colorLabel: 'Rock color', hint: 'Craggy rock, like Mercury or Mars', atmosphere: 0, atmoColor: '#8fb4e8' },
+  { id: 'desert', label: 'Desert', color: '#c98d52', colorLabel: 'Sand color', hint: 'Dusty dunes and deep canyons', atmosphere: 0.6, atmoColor: '#e3a46c' },
+  { id: 'earth', label: 'Earth-like', color: '#4d7a36', colorLabel: 'Land color', hint: 'Oceans, continents, clouds and ice caps', atmosphere: 1, atmoColor: '#5c9cf5' },
+  { id: 'ocean', label: 'Ocean', color: '#1b6aa5', colorLabel: 'Water color', hint: 'Almost all water, with a few islands', atmosphere: 1, atmoColor: '#66a8f7' },
+  { id: 'ice', label: 'Ice', color: '#a9c7dc', colorLabel: 'Ice color', hint: 'Frozen solid and full of cracks', atmosphere: 0, atmoColor: '#a8c8f0' },
+  { id: 'lava', label: 'Lava', color: '#ff6a1a', colorLabel: 'Lava glow', hint: 'Glowing rivers of melted rock', atmosphere: 0.7, atmoColor: '#b04a26' },
+  { id: 'gas', label: 'Gas giant', color: '#c9a57a', colorLabel: 'Cloud color', hint: 'Huge, stormy and striped, like Jupiter', atmosphere: 1, atmoColor: '#d8c09a' },
 ];
 
 export const typeInfo = (id) => PLANET_TYPES.find((t) => t.id === id) ?? PLANET_TYPES[0];
@@ -63,11 +64,19 @@ export function randomName() {
 export const randomSeed = () => Math.floor(Math.random() * 1e9);
 const newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
+// Fill in settings that older saved planets don't have yet.
+export function withDefaults(p) {
+  const t = typeInfo(p.type);
+  if (typeof p.atmosphere !== 'number') p.atmosphere = t.atmosphere;
+  if (typeof p.atmoColor !== 'string') p.atmoColor = t.atmoColor;
+  return p;
+}
+
 export function newPlanet(system, surprise = false) {
   const furthest = system.planets.reduce((m, p) => Math.max(m, p.distance), 10);
   const type = surprise ? pick(PLANET_TYPES) : PLANET_TYPES[0];
   const isGas = type.id === 'gas';
-  return {
+  return withDefaults({
     id: newId(),
     name: randomName(),
     type: type.id,
@@ -80,11 +89,11 @@ export function newPlanet(system, surprise = false) {
     moons: surprise ? Math.floor(Math.random() * (isGas ? 5 : 3)) : 0,
     seed: randomSeed(),
     angle: Math.random() * Math.PI * 2,
-  };
+  });
 }
 
 export function starterSystem() {
-  const p = (name, type, size, distance, extra = {}) => ({
+  const p = (name, type, size, distance, extra = {}) => withDefaults({
     id: newId(), name, type, color: typeInfo(type).color, size, distance,
     tilt: 12, rings: false, ringColor: '#cdb79a', moons: 0,
     seed: randomSeed(), angle: Math.random() * Math.PI * 2, ...extra,
@@ -105,7 +114,10 @@ export function starterSystem() {
 export function loadSystem() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (saved && saved.sun && Array.isArray(saved.planets)) return saved;
+    if (saved && saved.sun && Array.isArray(saved.planets)) {
+      saved.planets.forEach(withDefaults);
+      return saved;
+    }
   } catch {
     // Broken or missing save: start fresh.
   }
