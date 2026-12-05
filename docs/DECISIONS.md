@@ -80,3 +80,9 @@ Still to ask Theo: the game's name (it's "Solar System Maker" for now). Travel i
 #### Planet list pictures
 
 - **Each planet in the left list shows a tiny picture of the planet itself** (Theo's request), cut from its painted surface, not a single stored color. A planet's `color` setting often doesn't match how it looks (pizza, mixed or theme planets), so the list always uses the real paint. The picture updates whenever the planet is repainted. Code: `planetThumb` in `js/planet.js`.
+
+#### Gross planets
+
+- **A "Gross" group of theme planets** (Theo's request): **Poop** (lumpy brown swirls, cracks, wet shiny bits, the odd corn kernel) and **Farts** (a green gas giant with stinky storms). Typing words like "poo", "toot" or "stink" finds them too.
+- **Themes can now act like a gas giant** (`gas: true`): you float on the clouds, and there are no treasures to stand on. They can also bring **their own air** (`air`, applied when you switch to that theme; you can still change it afterwards) and **their own explore fact** (`fact`). Keep facts true (poop is about 75% water; fart smell comes from a little sulfur gas).
+- **Theme painters must not use longitude directly** in a pattern unless it repeats evenly around the planet, or a seam line appears where the map wraps around.

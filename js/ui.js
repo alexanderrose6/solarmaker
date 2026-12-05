@@ -2,7 +2,7 @@
 import { MOVES, newLife, thumbnail } from './life.js';
 import { openStudio } from './studio.js';
 import { TREASURES } from './treasures.js';
-import { LOGOS, defaultTheme, resolveTheme, themeGroups, themeLabel, wordColors } from './themes.js';
+import { LOGOS, defaultTheme, resolveTheme, themeGroups, themeLabel, themeTraits, wordColors } from './themes.js';
 import { INGREDIENTS, PLANET_TYPES, STAR_PRESETS, isValidSystem, kelvinHex, randomName, randomSeed, recipeFrom, starKind, typeInfo } from './state.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -311,7 +311,14 @@ export function setupUI(system, api) {
         }
         quick.querySelector('button[data-brand]')?.classList.toggle('on', t.mode === 'brand');
       };
-      text.addEventListener('input', () => { t.text = text.value; t.mode = 'auto'; changed(); refresh(); });
+      // Some themes come with their own air (farts are stinky green!). Use it when you switch to them.
+      const themeAir = (before) => {
+        const air = themeTraits(t).air;
+        if (!air || resolveTheme(t) === before) return false;
+        p.atmosphere = air.amount; p.atmoColor = air.color;
+        return true;
+      };
+      text.addEventListener('input', () => { const was = resolveTheme(t); t.text = text.value; t.mode = 'auto'; themeAir(was); changed(); refresh(); });
       brandName.addEventListener('input', () => { t.name = brandName.value.trim() || 'My Brand'; changed(); refresh(); });
       c1.addEventListener('input', () => { t.c1 = c1.value; t.colorsSet = true; changed(); });
       c2.addEventListener('input', () => { t.c2 = c2.value; t.colorsSet = true; changed(); });
@@ -320,7 +327,13 @@ export function setupUI(system, api) {
         const row = el('div', { className: 'chips' }, items.map((it) => {
           const b = el('button', { textContent: it.label });
           b.dataset.text = it.text;
-          b.addEventListener('click', () => { t.text = it.text; t.mode = 'auto'; text.value = it.text; changed(); refresh(); });
+          b.addEventListener('click', () => {
+            const was = resolveTheme(t);
+            t.text = it.text; t.mode = 'auto'; text.value = it.text;
+            const newAir = themeAir(was);
+            changed();
+            if (newAir) showEditor(selected); else refresh(); // redraw so the air sliders show the new air
+          });
           return b;
         }));
         quick.append(field(group, row));

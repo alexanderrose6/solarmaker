@@ -54,7 +54,7 @@ export const hasSea = (p) => p.type === 'earth' || p.type === 'ocean' || (p.type
 
 // Extra settings the surface painter needs: the recipe or the theme.
 export const surfaceExtra = (p) => (p.type === 'custom' ? p.custom : p.type === 'theme' ? p.theme : null);
-export const isGassy = (p) => p.type === 'gas' || (p.type === 'custom' && (p.custom?.bands ?? 0) > 0.8);
+export const isGassy = (p) => p.type === 'gas' || (p.type === 'custom' && (p.custom?.bands ?? 0) > 0.8) || (p.type === 'theme' && !!themeTraits(p.theme).gas);
 
 export const typeInfo = (id) => PLANET_TYPES.find((t) => t.id === id) ?? PLANET_TYPES[0];
 

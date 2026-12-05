@@ -305,7 +305,7 @@ export class Explorer {
     this.update(0);
     if (air <= 0) return 'No air here, so the sky is black even in the daytime!';
     if (air >= 2.5) return 'Super thick air! Everything far away fades into the haze.';
-    if (type === 'theme') return `Welcome to your ${themeLabel(planet.theme)} planet!`;
+    if (type === 'theme') return themeTraits(planet.theme).fact ?? `Welcome to your ${themeLabel(planet.theme)} planet!`;
     return FACTS[type];
   }
 

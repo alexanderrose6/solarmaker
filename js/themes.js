@@ -29,6 +29,10 @@ export const THEMES = {
   disco: { label: 'Disco', group: 'Fun', words: ['disco', 'party', 'dance', 'mirror'], hills: 0.004 },
   smiley: { label: 'Smiley', group: 'Fun', words: ['smile', 'smiley', 'emoji', 'happy', 'meme', 'lol', 'funny'], hills: 0.02 },
   galaxy: { label: 'Galaxy', group: 'Fun', words: ['galaxy', 'cosmic', 'nebula', 'stars', 'universe'], hills: 0.02, glow: true },
+  poop: { label: 'Poop', group: 'Gross', words: ['poop', 'poo', 'dung', 'manure', 'turd', 'dookie', 'doo doo', 'toilet'], hills: 0.05,
+    air: { amount: 1.2, color: '#8a7a3a' }, fact: 'Squish! Fun fact: real poop is about three-quarters water.' },
+  farts: { label: 'Farts', group: 'Gross', words: ['fart', 'toot', 'stink', 'smell', 'gassy', 'burp'], hills: 0.006, gas: true,
+    air: { amount: 2, color: '#9bb83a' }, fact: "A gas giant made of farts! You're floating on stinky clouds. Real farts smell because of a tiny bit of sulfur gas." },
 };
 const BRAND = { label: 'My brand', hills: 0.015 };
 const WORD = { label: 'Word planet', hills: 0.015 };
@@ -251,6 +255,34 @@ export function makeThemeSampler(hex, seed, theme) {
         set([1, 0.85, 0.15], 0.92 + 0.1 * fbm(n2, px * 4, py * 4, pz * 4, 2));
         rough = 0.5;
         elev = h * 0.3;
+        break;
+      }
+      case 'poop': {
+        // Lumpy brown swirls, with darker cracks, shiny wet bits... and the odd bit of corn.
+        const coil = Math.sin(lat * 22 + w * 5 + px * 0.8) * 0.5 + 0.5; // no longitude here: it would leave a seam
+        set([0.4, 0.24, 0.1], 0.75 + 0.35 * fbm(n2, px * 6, py * 6, pz * 6, 3));
+        mix([0.26, 0.14, 0.05], smooth(0.35, 0.05, coil) * 0.8);
+        mix([0.55, 0.36, 0.17], smooth(0.75, 0.95, coil) * 0.5);
+        const crack = smooth(0.93, 0.99, 1 - Math.abs(n(px * 5 + w, py * 5 + w, pz * 5 + w)));
+        mix([0.16, 0.08, 0.03], crack);
+        const wet = smooth(0.5, 0.7, n2(px * 3 + 7, py * 3, pz * 3));
+        if (n2(px * 70 + 11, py * 70, pz * 70) > 0.9) { set([0.95, 0.8, 0.3]); elev += 0.02; }
+        elev = h * 0.5 + coil * 0.12 - crack * 0.05;
+        rough = 0.75 - wet * 0.55;
+        break;
+      }
+      case 'farts': {
+        // Stinky stripes and swirling storms, like Jupiter but green.
+        const t = py * 7 + fbm(n, px * 2 + w, py * 1.2, pz * 2 + w, 4) * 1.6;
+        const bands = [[0.6, 0.68, 0.22], [0.76, 0.7, 0.32], [0.44, 0.5, 0.2], [0.56, 0.44, 0.22], [0.7, 0.78, 0.35]];
+        const i = ((Math.floor(t) % 5) + 5) % 5;
+        set(bands[i]);
+        mix(bands[(i + 1) % 5], smooth(0.6, 1, frac(t)) * 0.6);
+        const storm = smooth(0.5, 0.75, n2(px * 2.5 + 3, py * 2.5, pz * 2.5));
+        const swirl = Math.sin(storm * 14 + w * 6) * 0.5 + 0.5;
+        mix(swirl > 0.5 ? [0.86, 0.9, 0.45] : [0.4, 0.45, 0.15], storm * 0.7);
+        elev = 0;
+        rough = 0.95;
         break;
       }
       case 'galaxy': {
