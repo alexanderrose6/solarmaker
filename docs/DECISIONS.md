@@ -86,3 +86,8 @@ Still to ask Theo: the game's name (it's "Solar System Maker" for now). Travel i
 - **A "Gross" group of theme planets** (Theo's request): **Poop** (lumpy brown swirls, cracks, wet shiny bits, the odd corn kernel) and **Farts** (a green gas giant with stinky storms). Typing words like "poo", "toot" or "stink" finds them too.
 - **Themes can now act like a gas giant** (`gas: true`): you float on the clouds, and there are no treasures to stand on. They can also bring **their own air** (`air`, applied when you switch to that theme; you can still change it afterwards) and **their own explore fact** (`fact`). Keep facts true (poop is about 75% water; fart smell comes from a little sulfur gas).
 - **Theme painters must not use longitude directly** in a pattern unless it repeats evenly around the planet, or a seam line appears where the map wraps around.
+
+#### Released on the web (2026-12-05)
+
+- **The game is public at https://alexanderrose6.github.io/solar-system-game/**, served by GitHub Pages from the `main` branch of the public repository `alexanderrose6/solar-system-game` (Alex chose public, including Theo's save file). Every push to `main` updates the website within a minute or two, so only push working versions.
+- **Each web address keeps its own autosave.** Planets made at `127.0.0.1:8765` don't appear on the website automatically; move them with Save to file / Open file.

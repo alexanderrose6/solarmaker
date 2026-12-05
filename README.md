@@ -1,10 +1,13 @@
-# Solar System Maker (name not picked yet)
+# Solar System Maker
 
 A 3D game in the web browser where you build your own solar system. Made by Theo and his dad Alex.
 
+**Play it here: https://alexanderrose6.github.io/solar-system-game/** (any computer or tablet with a modern browser).
+
 **Step 1 (done):** make your own star and planets and watch them orbit.
 **Step 2 (done):** press **Explore planet** to stand on a planet and walk around it.
-Next: design creatures that live there, then save and share.
+**Step 3 (done):** draw creatures that turn 3D and live on your planets, and collect treasures.
+**Step 4 (partly done):** save your solar system to a file and open it anywhere. Sharing a link to your own system is still to come.
 See [docs/DECISIONS.md](docs/DECISIONS.md) for the full plan.
 
 ## How to play
