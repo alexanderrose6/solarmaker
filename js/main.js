@@ -1,4 +1,4 @@
-// Solar System Maker: sets up the 3D world, the camera, and the game loop.
+// SolarMaker: sets up the 3D world, the camera, and the game loop.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';

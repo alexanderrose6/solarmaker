@@ -9,7 +9,7 @@ Decisions here are binding for future work unless Alex or Theo say otherwise. Ma
 3. **Creature designer.** Build creatures (body, legs, eyes, colors, wings or tail, name) that wander the planet.
 4. **Save and share.** Keep systems safe and send them to friends.
 
-Still to ask Theo: the game's name (it's "Solar System Maker" for now). Travel is decided: Theo chose an **Explore planet** button (no spaceship for now).
+The game's name is **SolarMaker** (Theo picked it on 2026-12-05). Travel is decided: Theo chose an **Explore planet** button (no spaceship for now).
 
 ## Decision log
 
@@ -89,5 +89,5 @@ Still to ask Theo: the game's name (it's "Solar System Maker" for now). Travel i
 
 #### Released on the web (2026-12-05)
 
-- **The game is public at https://alexanderrose6.github.io/solar-system-game/**, served by GitHub Pages from the `main` branch of the public repository `alexanderrose6/solar-system-game` (Alex chose public, including Theo's save file). Every push to `main` updates the website within a minute or two, so only push working versions.
+- **The game is public at https://alexanderrose6.github.io/solarmaker/**, served by GitHub Pages from the `main` branch of the public repository `alexanderrose6/solarmaker` (renamed from `solar-system-game` the same day; the local folder keeps its old name) (Alex chose public, including Theo's save file). Every push to `main` updates the website within a minute or two, so only push working versions.
 - **Each web address keeps its own autosave.** Planets made at `127.0.0.1:8765` don't appear on the website automatically; move them with Save to file / Open file.

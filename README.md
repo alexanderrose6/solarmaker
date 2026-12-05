@@ -1,8 +1,8 @@
-# Solar System Maker
+# SolarMaker
 
 A 3D game in the web browser where you build your own solar system. Made by Theo and his dad Alex.
 
-**Play it here: https://alexanderrose6.github.io/solar-system-game/** (any computer or tablet with a modern browser).
+**Play it here: https://alexanderrose6.github.io/solarmaker/** (any computer or tablet with a modern browser).
 
 **Step 1 (done):** make your own star and planets and watch them orbit.
 **Step 2 (done):** press **Explore planet** to stand on a planet and walk around it.
