@@ -12,6 +12,7 @@ import { PlanetView } from './planet.js';
 import { emptySystem, loadSystem, newPlanet, saveSoon, starterSystem, withDefaults } from './state.js';
 import { setupUI } from './ui.js';
 import { Explorer } from './explore.js';
+import { TREASURES, bagValue, treasureInfo } from './treasures.js';
 
 // ---------- Renderer, camera, effects ----------
 const pixelRatio = Math.min(window.devicePixelRatio, 2);
@@ -286,6 +287,7 @@ async function explore(id) {
   const fact = explorer.enter(p, system.sun, v.radius, v.textures?.clouds);
   document.getElementById('exploreName').textContent = p.name;
   document.getElementById('exploreFact').textContent = fact;
+  showBag();
   renderPass.scene = explorer.scene;
   renderPass.camera = explorer.camera;
   controls.enabled = false; // dragging to look must not also turn the hidden space camera
@@ -301,6 +303,32 @@ explorer.onExit = () => {
   renderPass.camera = camera;
   document.body.classList.remove('exploring');
   document.getElementById('exploreHud').hidden = true;
+};
+// ---------- Treasure you collect while exploring (kept with the solar system) ----------
+function showBag() {
+  const hud = document.getElementById('treasureHud');
+  const bag = system.bag ?? {};
+  const have = TREASURES.filter((t) => bag[t.id] > 0);
+  const left = explorer.treasures?.length ?? 0;
+  hud.hidden = !have.length && !left;
+  hud.replaceChildren(
+    Object.assign(document.createElement('div'), { className: 'bag-title', textContent: `Your treasure: ${bagValue(bag)} coins` }),
+    ...have.map((t) => Object.assign(document.createElement('div'), { className: 'bag-row', innerHTML: `<i style="background:${t.color}"></i>${t.label} <b>${bag[t.id]}</b>` })),
+    Object.assign(document.createElement('div'), { className: 'bag-left', textContent: left ? `${left} still hidden on this planet` : 'You found them all here!' }),
+  );
+}
+let toastTimer;
+explorer.onCollect = (kind) => {
+  const t = treasureInfo(kind);
+  system.bag ??= {};
+  system.bag[kind] = (system.bag[kind] ?? 0) + 1;
+  save();
+  showBag();
+  const toast = document.getElementById('toast');
+  toast.innerHTML = `<b>+1 ${t.one ?? t.label}</b> (worth ${t.value} coin${t.value > 1 ? 's' : ''})<br><span>${t.fact}</span>`;
+  toast.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('on'), 3800);
 };
 document.getElementById('backToSpace').addEventListener('click', () => explorer.exit());
 

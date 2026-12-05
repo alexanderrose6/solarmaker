@@ -1,4 +1,7 @@
 // The panels: the list of your star and planets on the left, and the editor on the right.
+import { MOVES, newLife, thumbnail } from './life.js';
+import { openStudio } from './studio.js';
+import { TREASURES } from './treasures.js';
 import { LOGOS, defaultTheme, resolveTheme, themeGroups, themeLabel, wordColors } from './themes.js';
 import { INGREDIENTS, PLANET_TYPES, STAR_PRESETS, isValidSystem, kelvinHex, randomName, randomSeed, recipeFrom, starKind, typeInfo } from './state.js';
 
@@ -335,6 +338,65 @@ export function setupUI(system, api) {
         brandFields,
       ]);
     }
+    // ----- Life: things you draw that live on the planet -----
+    p.life ??= [];
+    const lifeList = el('div', { className: 'life-list' });
+    const renderLife = () => lifeList.replaceChildren(...p.life.map((life, i) => {
+      const moveWord = MOVES.find((m) => m.id === life.move)?.label.toLowerCase() ?? '';
+      const open = el('button', { className: 'life-item', title: 'Change it' }, [
+        thumbnail(life.drawing, 72),
+        el('span', {}, [el('div', { className: 'name', textContent: life.name }), el('div', { className: 'kind', textContent: `${life.count} · ${moveWord} · ${life.size} m tall` })]),
+      ]);
+      open.addEventListener('click', async () => {
+        const changedLife = await openStudio(life);
+        if (changedLife) { p.life[i] = changedLife; changed(); renderLife(); }
+      });
+      const remove = el('button', { className: 'danger', textContent: '✕', title: `Remove ${life.name}` });
+      remove.addEventListener('click', async () => {
+        const yes = await ask(`Remove ${life.name}?`, 'Your drawing will be gone.', [
+          { label: 'Remove', value: true, className: 'danger' }, { label: 'Keep it', value: false, className: 'primary' },
+        ]);
+        if (yes) { p.life.splice(p.life.indexOf(life), 1); changed(); renderLife(); }
+      });
+      return el('div', { className: 'name-row' }, [open, remove]);
+    }));
+    renderLife();
+    const draw = el('button', { className: 'primary', textContent: '+ Draw a living thing' });
+    draw.addEventListener('click', async () => {
+      const life = await openStudio(newLife());
+      if (life) { p.life.push(life); changed(); renderLife(); }
+    });
+    const lifeBox = el('div', { className: 'recipe' }, [
+      el('div', { className: 'recipe-title', textContent: 'Life' }),
+      lifeList,
+      el('div', { className: 'field' }, [draw, el('div', { className: 'hint', textContent: 'Draw animals, aliens or plants. They turn 3D and live here when you explore.' })]),
+    ]);
+
+    // ----- Treasures: precious metals and gems to find -----
+    p.treasures ??= {};
+    const treasureRows = el('div', {});
+    const treasureChips = el('div', { className: 'chips' });
+    const renderTreasures = () => {
+      treasureChips.replaceChildren(...TREASURES.map((t) => {
+        const b = el('button', { className: p.treasures[t.id] > 0 ? 'on' : '', title: t.fact }, [el('span', { className: 'sw', style: `background:${t.color}` }), t.label]);
+        b.addEventListener('click', () => {
+          if (p.treasures[t.id] > 0) delete p.treasures[t.id]; else p.treasures[t.id] = 20;
+          changed(); renderTreasures();
+        });
+        return b;
+      }));
+      treasureRows.replaceChildren(...TREASURES.filter((t) => p.treasures[t.id] > 0).map((t) => {
+        const s = slider({ min: 1, max: 100, step: 1, whole: true, value: p.treasures[t.id], onInput: (v) => { p.treasures[t.id] = v; changed(); } });
+        return field(`How much ${t.label.toLowerCase()}`, s.input, { output: s.out });
+      }));
+    };
+    renderTreasures();
+    const treasureBox = el('div', { className: 'recipe' }, [
+      el('div', { className: 'recipe-title', textContent: 'Treasures' }),
+      field('What grows here', treasureChips, { hint: 'Explore the planet and walk into them to collect them!' }),
+      treasureRows,
+    ]);
+
     const colorField = field(info.colorLabel, color);
     colorField.hidden = p.type === 'theme';
 
@@ -361,6 +423,8 @@ export function setupUI(system, api) {
       airColorField,
       el('div', { className: 'field' }, el('label', { className: 'toggle' }, [ringBox, 'Rings'])),
       ringColorField,
+      lifeBox,
+      treasureBox,
       el('div', { className: 'actions' }, [reshuffle, fly, del]),
     ];
   }

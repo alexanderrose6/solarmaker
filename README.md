@@ -31,6 +31,8 @@ You need internet the first time, because the 3D engine (Three.js) loads from th
 - **Atmosphere (air)** in a planet's settings: 0 means no air (black sky), bigger means thicker and hazier. **Air color** paints the sky.
 - **Explore planet** (in a planet's settings) lands you on it. Click and move the mouse to look around, W A S D or arrow keys to walk, Shift to run, Space to jump. **Back to space** takes you home.
 - **Food, games & more** (in the Surface choices) makes a planet out of pizza, candy, blocks, neon, rainbows and more. Type any word to write it on your planet, or make your own brand with your colors and a logo.
+- **Life**: in a planet's settings, press **+ Draw a living thing**. Draw anything; it turns into a puffy 3D creature. Choose how it moves, how tall it is and how many live there, then explore the planet to meet them.
+- **Treasures**: pick gold, diamonds, gems and more for a planet, then explore it and walk into the sparkles to collect them.
 - **Mix your own** (in the Surface choices) lets you build a planet from a recipe: add or remove water, mountains, plants, dunes, ice, lava, gas stripes and clouds.
 - Your solar system saves itself in this browser automatically. Each browser keeps its own copy, so use **Save to file** to keep it forever or move it to another computer, and **Open file** to load it back.
 - **Start over** gives you a fresh system: just a star, or the example planets.

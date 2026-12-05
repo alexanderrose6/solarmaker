@@ -8,6 +8,8 @@ import { createStarfield } from './starfield.js';
 import { starColor } from './sun.js';
 import { hasClouds, hasSea, isGassy, surfaceExtra } from './state.js';
 import { themeLabel, themeTraits } from './themes.js';
+import { creatureModel, isSharedLifePart } from './life.js';
+import { TREASURES, isSharedTreasurePart, treasureModel } from './treasures.js';
 
 // The sky comes from each planet's own air settings (thickness and color). No air = black sky, like our Moon.
 const FACTS = {
@@ -204,6 +206,8 @@ export class Explorer {
     const spawn = this.findSpawn(planet.seed);
     this.spawnDir = spawn;
     this.addScenery(scene, type, planet, spawn);
+    this.addLife(scene, planet, spawn);
+    this.addTreasures(scene, planet, spawn);
 
     // ----- Light: the star, plus soft light from the sky so night is never pitch black -----
     const sColor = starColor(sun.temp);
@@ -533,6 +537,149 @@ diffuseColor.rgb *= (0.72 + 0.56 * tri(vWPos * 0.35, bw)) * (0.8 + 0.4 * tri(vWP
     if (this.scene.fog) this.scene.fog.color.copy(this.horizon).multiplyScalar(0.08 + 0.92 * day * this.skyStrength);
     if (this.cloudMat) this.cloudMat.color.setScalar(0.15 + 0.85 * day);
     this.moonGroup.rotation.y += dt * 0.01;
+    this.updateLife(dt);
+    this.updateTreasures(dt);
+  }
+
+  // A random spot between minDist and maxDist steps from `center`, on land or in water.
+  placeNear(center, rnd, want, minDist, maxDist) {
+    const e1 = new THREE.Vector3(0, 1, 0).cross(center);
+    if (e1.lengthSq() < 1e-6) e1.set(1, 0, 0);
+    e1.normalize();
+    const e2 = new THREE.Vector3().crossVectors(center, e1);
+    let dir = center.clone();
+    for (let tries = 0; tries < 40; tries++) {
+      const a = (minDist + rnd() * (maxDist - minDist)) / this.R;
+      const th = rnd() * Math.PI * 2;
+      const t = e1.clone().multiplyScalar(Math.cos(th)).addScaledVector(e2, Math.sin(th));
+      dir = center.clone().multiplyScalar(Math.cos(a)).addScaledVector(t, Math.sin(a)).normalize();
+      if (!want) return dir;
+      const wet = this.hasSea && this.sample(dir.x, dir.y, dir.z).radius < this.R + 0.3;
+      if ((want === 'water') === wet) return dir;
+    }
+    return dir;
+  }
+
+  // ----- Living things you drew -----
+  addLife(scene, planet, spawn) {
+    this.critters = [];
+    const rnd = mulberry32(planet.seed + 99);
+    for (const life of planet.life ?? []) {
+      const model = creatureModel(life);
+      if (!model) continue;
+      const size = Math.max(0.05, life.size || 1);
+      const n = Math.min(150, Math.max(1, Math.round(life.count || 1)));
+      let move = life.move;
+      if (move === 'swim' && !this.hasSea) move = 'walk'; // no water here: swimmers walk
+      if (this.gassy && move !== 'fly') move = move === 'still' ? 'still' : 'hop';
+      for (let i = 0; i < n; i++) {
+        const dir = this.placeNear(spawn, rnd, move === 'swim' ? 'water' : 'land', 6 + size, 45 + size * 3 + n * 0.4);
+        const obj = i === 0 ? model : model.clone();
+        obj.scale.setScalar(size);
+        scene.add(obj);
+        const head = new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5);
+        head.addScaledVector(dir, -head.dot(dir)).normalize();
+        this.critters.push({
+          obj, dir, head, size, move,
+          phase: rnd() * 10, wait: rnd() * 2, walkFor: 2 + rnd() * 5,
+          speed: (move === 'fly' ? 2.4 : move === 'hop' ? 1.8 : move === 'swim' ? 1.3 : 1.1) * Math.sqrt(size) * (0.8 + rnd() * 0.4),
+        });
+      }
+    }
+  }
+
+  updateLife(dt) {
+    if (!this.critters?.length) return;
+    const basis = new THREE.Matrix4(), right = new THREE.Vector3(), roll = new THREE.Quaternion(), turn = new THREE.Quaternion();
+    const Z = new THREE.Vector3(0, 0, 1);
+    const me = this.dir.clone().multiplyScalar(this.r);
+    const leash = Math.cos(110 / this.R);
+    for (const c of this.critters) {
+      c.phase += dt;
+      let moving = false;
+      if (c.move !== 'still') {
+        c.wait -= dt;
+        if (c.wait < -c.walkFor) { c.wait = 0.5 + Math.random() * 2.5; c.walkFor = 2 + Math.random() * 6; c.head.applyAxisAngle(c.dir, (Math.random() - 0.5) * 3); }
+        moving = c.wait <= 0;
+      }
+      const near = c.dir.clone().multiplyScalar(this.R).distanceTo(me) < 7 + c.size * 2;
+      if (moving) {
+        // Wander back if it strays too far from where you landed.
+        if (c.dir.dot(this.spawnDir) < leash) {
+          const home = this.spawnDir.clone().addScaledVector(c.dir, -this.spawnDir.dot(c.dir)).normalize();
+          c.head.lerp(home, Math.min(1, dt * 2)).normalize();
+        }
+        const step = c.head.clone().multiplyScalar(c.speed * dt);
+        const next = c.dir.clone().multiplyScalar(this.R).add(step).normalize();
+        const wet = this.hasSea && this.sample(next.x, next.y, next.z).radius < this.R + 0.2;
+        if (c.move !== 'fly' && wet !== (c.move === 'swim')) {
+          c.head.negate(); // don't walk into the sea (or swim onto land)
+        } else {
+          turn.setFromUnitVectors(c.dir, next);
+          c.head.applyQuaternion(turn);
+          c.dir.copy(next);
+        }
+      } else if (near && c.move !== 'still') {
+        // Curious: turn to look at you.
+        const toMe = me.clone().sub(c.dir.clone().multiplyScalar(this.R));
+        toMe.addScaledVector(c.dir, -toMe.dot(c.dir));
+        if (toMe.lengthSq() > 1e-4) c.head.lerp(toMe.normalize(), Math.min(1, dt * 3));
+      }
+      c.head.addScaledVector(c.dir, -c.head.dot(c.dir)).normalize();
+
+      const ground = this.sample(c.dir.x, c.dir.y, c.dir.z).radius;
+      let h = ground - 0.03 * c.size, wobble = 0, squash = 1;
+      if (c.move === 'swim') h = this.R - c.size * 0.35 + Math.sin(c.phase * 2) * 0.05 * c.size;
+      else if (c.move === 'fly') h = ground + 2 + c.size * 1.5 + Math.sin(c.phase * 2) * 0.4;
+      else if (c.move === 'hop' && moving) { const s = Math.abs(Math.sin(c.phase * 5)); h += s * 0.6 * c.size; squash = 0.85 + s * 0.2; }
+      else if (c.move === 'walk' && moving) { h += Math.abs(Math.sin(c.phase * 8)) * 0.05 * c.size; wobble = Math.sin(c.phase * 8) * 0.12; }
+      else if (c.move === 'still') wobble = Math.sin(c.phase * 1.3) * 0.04; // sway in the breeze
+      else squash = 1 + Math.sin(c.phase * 2.5) * 0.025; // breathing
+
+      right.crossVectors(c.dir, c.head);
+      basis.makeBasis(right, c.dir, c.head);
+      c.obj.quaternion.setFromRotationMatrix(basis).multiply(roll.setFromAxisAngle(Z, wobble));
+      c.obj.position.copy(c.dir).multiplyScalar(h);
+      c.obj.scale.set(c.size / Math.sqrt(squash), c.size * squash, c.size / Math.sqrt(squash));
+    }
+  }
+
+  // ----- Treasures: walk into them to collect -----
+  addTreasures(scene, planet, spawn) {
+    this.treasures = [];
+    if (this.gassy) return; // nothing to stand on
+    const rnd = mulberry32(planet.seed + 333);
+    for (const t of TREASURES) {
+      const n = Math.min(300, Math.max(0, Math.round(planet.treasures?.[t.id] ?? 0)));
+      if (!n) continue;
+      const variants = [0, 1, 2, 3].map((v) => treasureModel(t, planet.seed + v * 31 + t.id.length));
+      for (let i = 0; i < n; i++) {
+        const dir = this.placeNear(spawn, rnd, 'land', 4, 40 + n * 0.6);
+        const obj = variants[i % 4].clone();
+        const size = 0.8 + rnd() * 0.7;
+        obj.scale.setScalar(size);
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        obj.quaternion.copy(q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28)));
+        obj.position.copy(dir).multiplyScalar(this.sample(dir.x, dir.y, dir.z).radius - 0.08);
+        scene.add(obj);
+        this.treasures.push({ obj, kind: t.id, tw: obj.children.at(-1), phase: rnd() * 10, size });
+      }
+    }
+  }
+
+  updateTreasures(dt) {
+    if (!this.treasures?.length) return;
+    const feet = this.dir.clone().multiplyScalar(this.r);
+    for (let i = this.treasures.length - 1; i >= 0; i--) {
+      const t = this.treasures[i];
+      t.phase += dt;
+      t.tw.scale.setScalar(0.35 + Math.max(0, Math.sin(t.phase * 2.2)) * 0.6);
+      if (t.obj.position.distanceTo(feet) < 1.3 + t.size * 0.4) {
+        this.scene.remove(t.obj);
+        this.treasures.splice(i, 1);
+        this.onCollect?.(t.kind, this.treasures.length);
+      }
+    }
   }
 
   resize() {
@@ -545,14 +692,17 @@ diffuseColor.rgb *= (0.72 + 0.56 * tri(vWPos * 0.35, bw)) * (0.8 + 0.4 * tri(vWP
     this.keys.clear();
     if (document.pointerLockElement) document.exitPointerLock();
     this.scene.traverse((o) => {
-      o.geometry?.dispose();
+      if (!isSharedLifePart(o.geometry)) o.geometry?.dispose();
       const mats = [].concat(o.material ?? []);
       for (const m of mats) {
+        if (isSharedLifePart(m) || isSharedTreasurePart(m.map)) continue;
         if (m.map && !moonTex?.includes(m.map) && m !== this.cloudMat) m.map.dispose();
         m.dispose();
       }
     });
     this.scene = null;
+    this.critters = [];
+    this.treasures = [];
     this.onExit?.();
   }
 }
