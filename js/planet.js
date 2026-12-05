@@ -17,6 +17,8 @@ const ATMOSPHERES = {
 };
 
 const atmoVertex = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
 varying vec3 vN;
 varying vec3 vWP;
 void main() {
@@ -24,13 +26,16 @@ void main() {
   vWP = wp.xyz;
   vN = normalize(mat3(modelMatrix) * normal);
   gl_Position = projectionMatrix * viewMatrix * wp;
+  #include <logdepthbuf_vertex>
 }`;
 const atmoFragment = /* glsl */ `
 uniform vec3 uColor;
 uniform float uStrength;
 varying vec3 vN;
 varying vec3 vWP;
+#include <logdepthbuf_pars_fragment>
 void main() {
+  #include <logdepthbuf_fragment>
   vec3 n = normalize(vN);
   vec3 v = normalize(cameraPosition - vWP);
   float fres = pow(1.0 - max(dot(n, v), 0.0), 2.5);

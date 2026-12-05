@@ -50,6 +50,8 @@ float snoise(vec3 v){
 }`;
 
 const vertexShader = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
 varying vec3 vPos;
 varying vec3 vNormal;
 varying vec3 vView;
@@ -59,6 +61,7 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   vView = -mv.xyz;
   gl_Position = projectionMatrix * mv;
+  #include <logdepthbuf_vertex>
 }`;
 
 const fragmentShader = /* glsl */ `
@@ -67,8 +70,10 @@ uniform vec3 uColor;
 varying vec3 vPos;
 varying vec3 vNormal;
 varying vec3 vView;
+#include <logdepthbuf_pars_fragment>
 ${NOISE_GLSL}
 void main() {
+  #include <logdepthbuf_fragment>
   vec3 p = normalize(vPos);
   // Big slow swirls, medium cells, and fine "granulation" like the real Sun's surface.
   float big = snoise(p * 2.0 + vec3(0.0, uTime * 0.03, uTime * 0.02));

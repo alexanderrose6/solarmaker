@@ -14,7 +14,7 @@ import { setupUI } from './ui.js';
 
 // ---------- Renderer, camera, effects ----------
 const pixelRatio = Math.min(window.devicePixelRatio, 2);
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -22,14 +22,14 @@ renderer.toneMappingExposure = 1.0;
 document.getElementById('scene').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 8000);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.01, 1e7) // huge range: no size or distance limits;
 camera.position.set(0, 75, 150);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.minDistance = 1.5;
-controls.maxDistance = 1200;
+controls.maxDistance = 1e6;
 
 const target = new THREE.WebGLRenderTarget(innerWidth * pixelRatio, innerHeight * pixelRatio, {
   type: THREE.HalfFloatType,
@@ -129,7 +129,8 @@ function glideTo(sel, distance, minElevation = 0.2) {
 function focusOn(sel) {
   if (sel.kind === 'sun') return glideTo(sel, system.sun.size * 6);
   const v = planetViews.get(sel.id);
-  if (v) glideTo(sel, Math.max(4, v.reach * 3.2 + 2), 0.15);
+  // Frame the planet (and its rings), not every moon: with lots of moons it would shrink to a dot.
+  if (v) glideTo(sel, v.data.size * (v.data.rings ? 7.5 : 4.5) + 2, 0.15);
 }
 
 function viewWhole() {
@@ -223,7 +224,6 @@ const ui = setupUI(system, {
     save();
   },
   addPlanet: (surprise) => {
-    if (system.planets.length >= 16) { alert('That is a lot of planets! 16 is the most for now.'); return; }
     const p = newPlanet(system, surprise);
     system.planets.push(p);
     addView(p);
@@ -253,7 +253,6 @@ const ui = setupUI(system, {
 
 // ---------- Game loop ----------
 const clock = new THREE.Clock();
-let started = false;
 
 function paintOneSurface() {
   // Painting a planet takes a moment, so do one per frame instead of freezing the game.
@@ -292,11 +291,6 @@ function animate() {
 
   composer.render();
   labelRenderer.render(scene, camera);
-
-  if (!started) {
-    started = true;
-    document.getElementById('loading').classList.add('done');
-  }
 }
 
 // Start with a nice angled view of everything.

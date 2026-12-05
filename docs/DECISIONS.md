@@ -27,4 +27,7 @@ Still to ask Theo: the game's name (it's "Solar System Maker" for now), and how 
 - **Camera:** clicking a planet flies to it and rides along with it, arriving on the sunny side (so it's never a black silhouette), a bit higher for ringed planets. The view centers on the open space between the side panels.
 - **Rings glow faintly on their shady side** so they don't vanish when seen from below (real rings let light through too).
 - **Autosave in the browser (localStorage)** from Step 1, so Theo never loses work on refresh. Real save/share (files or links) is still Step 4. "Start over" resets to the starter system.
-- **Limits:** up to 16 planets, up to 6 moons each.
+- ~~**Limits:** up to 16 planets, up to 6 moons each.~~ (superseded 2026-12-05)
+- **No upper limits** (Theo's request): any number of planets and moons, any size, distance, tilt and star size/temperature. Each slider covers the usual range and has a number box where you can type any number; only a bottom limit stays (no negative sizes). The camera and depth buffer (`logarithmicDepthBuffer`) handle huge ranges; custom shaders must include the `logdepthbuf` chunks. Very large numbers (hundreds of planets or moons) can make the game slow: that's the trade-off.
+- **No loading screen.** The game appears immediately and planets get their detailed surfaces a moment later. A full black "Building your universe…" cover was removed because it looked broken.
+- **Flying to a planet frames the planet and its rings**, not all its moons (with many moons the planet became a dot).

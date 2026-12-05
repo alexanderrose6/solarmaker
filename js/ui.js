@@ -15,15 +15,25 @@ function field(label, control, { output, hint } = {}) {
   return el('div', { className: 'field' }, [lbl, control, hint ? el('div', { className: 'hint', textContent: hint }) : null]);
 }
 
-function slider({ min, max, step, value, format, onInput }) {
-  const out = el('output', { textContent: format(value) });
-  const input = el('input', { type: 'range', min, max, step, value });
+// A slider plus a number box. The slider covers the usual range; the box takes ANY number
+// (no upper limit), so you can type 500 moons or a planet 100 times bigger.
+function slider({ min, max, step, value, onInput, toSlider = (v) => v, fromSlider = (v) => v, whole = false }) {
+  const box = el('input', { type: 'number', className: 'num', min, step: whole ? 1 : 'any', value });
+  const input = el('input', { type: 'range', min: toSlider(min), max: toSlider(max), step, value: toSlider(value) });
+  const clean = (v) => (whole ? Math.round(v) : Math.round(v * 100) / 100);
   input.addEventListener('input', () => {
-    const v = parseFloat(input.value);
-    out.textContent = format(v);
+    const v = clean(fromSlider(parseFloat(input.value)));
+    box.value = v;
     onInput(v);
   });
-  return { input, out };
+  box.addEventListener('input', () => {
+    const v = parseFloat(box.value);
+    if (!Number.isFinite(v)) return;
+    const safe = clean(Math.max(min, v)); // only a bottom limit (no negative sizes)
+    input.value = toSlider(Math.min(max, safe));
+    onInput(safe);
+  });
+  return { input, out: box };
 }
 
 function nameRow(value, onChange) {
@@ -102,17 +112,15 @@ export function setupUI(system, api) {
 
     // Temperature slider is "logarithmic" so red, yellow and blue all get a fair share of the bar.
     const toT = (v) => Math.round(2400 * Math.pow(30000 / 2400, v / 1000) / 100) * 100;
-    const fromT = (t) => (1000 * Math.log(t / 2400)) / Math.log(30000 / 2400);
+    const fromT = (t) => (1000 * Math.log(Math.max(t, 2400) / 2400)) / Math.log(30000 / 2400);
     const temp = slider({
-      min: 0, max: 1000, step: 1, value: fromT(sun.temp),
-      format: (v) => toT(v).toLocaleString() + ' °',
-      onInput: (v) => { sun.temp = toT(v); kindOut.textContent = starKind(sun.temp); changed(); },
+      min: 1000, max: 30000, step: 1, value: sun.temp, whole: true,
+      toSlider: fromT, fromSlider: toT,
+      onInput: (v) => { sun.temp = v; kindOut.textContent = starKind(sun.temp); changed(); },
     });
-    const size = slider({
-      min: 3, max: 14, step: 0.1, value: sun.size,
-      format: (v) => v.toFixed(1),
-      onInput: (v) => { sun.size = v; changed(); },
-    });
+    temp.input.min = 0; temp.input.max = 1000;
+    temp.input.value = fromT(sun.temp);
+    const size = slider({ min: 0.5, max: 30, step: 0.1, value: sun.size, onInput: (v) => { sun.size = v; changed(); } });
 
     return [
       el('h3', { textContent: 'Your star' }),
@@ -120,7 +128,7 @@ export function setupUI(system, api) {
       field('Name', nameRow(sun.name, (v) => { sun.name = v; changed(); })),
       field('Quick pick', presets),
       field('Temperature', el('div', {}, [el('div', { className: 'temp-bar' }), temp.input]), {
-        output: el('span', {}, [temp.out, ' · ', kindOut]),
+        output: el('span', {}, [kindOut, ' ', temp.out, '°']),
         hint: 'Cooler stars glow red. Hotter stars glow white and blue.',
       }),
       field('Size', size.input, { output: size.out, hint: 'Our Sun is a medium-sized star.' }),
@@ -140,10 +148,10 @@ export function setupUI(system, api) {
     const color = el('input', { type: 'color', value: p.color });
     color.addEventListener('input', () => { p.color = color.value; changed(); });
 
-    const size = slider({ min: 0.3, max: 4.5, step: 0.05, value: p.size, format: (v) => v.toFixed(2), onInput: (v) => { p.size = v; changed(); } });
-    const dist = slider({ min: 10, max: 180, step: 1, value: p.distance, format: (v) => String(v), onInput: (v) => { p.distance = v; changed(); } });
-    const tilt = slider({ min: 0, max: 90, step: 1, value: p.tilt, format: (v) => v + '°', onInput: (v) => { p.tilt = v; changed(); } });
-    const moons = slider({ min: 0, max: 6, step: 1, value: p.moons, format: (v) => String(v), onInput: (v) => { p.moons = v; changed(); } });
+    const size = slider({ min: 0.05, max: 12, step: 0.05, value: p.size, onInput: (v) => { p.size = v; changed(); } });
+    const dist = slider({ min: 1, max: 400, step: 1, value: p.distance, onInput: (v) => { p.distance = v; changed(); } });
+    const tilt = slider({ min: 0, max: 180, step: 1, value: p.tilt, whole: true, onInput: (v) => { p.tilt = v; changed(); } });
+    const moons = slider({ min: 0, max: 30, step: 1, value: p.moons, whole: true, onInput: (v) => { p.moons = v; changed(); } });
 
     const ringBox = el('input', { type: 'checkbox', checked: p.rings });
     const ringColor = el('input', { type: 'color', value: p.ringColor });

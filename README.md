@@ -26,6 +26,7 @@ You need internet the first time, because the 3D engine (Three.js) loads from th
 - **Click a planet** (or its name) to fly to it and change it. Click **Your star** to change the star.
 - **+ Add a planet** makes a new one. **Surprise me** makes a random one.
 - **Space bar** pauses time. The **Time speed** slider speeds orbits up or slows them down.
+- Every slider has a number box: type any number you like (there are no limits, but giant numbers can make the game slow).
 - Your solar system saves itself in this browser automatically.
 
 ## What's in the folder
