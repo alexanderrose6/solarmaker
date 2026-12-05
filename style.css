@@ -302,3 +302,6 @@ input.num:focus { outline: none; border-color: var(--accent); }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 #toast span { color: var(--muted); font-size: 12px; }
 .life-list .name-row > .danger { flex: none; padding: 6px 10px; }
+.studio-canvas.placing { cursor: cell; }
+.studio-place-hint { margin-top: 10px; font-size: 13px; color: var(--accent); }
+.studio-place-hint[hidden] { display: none; }

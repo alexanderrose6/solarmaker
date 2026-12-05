@@ -1,7 +1,7 @@
 // The drawing studio: draw a living thing, and watch it turn into a 3D creature as you draw.
 import * as THREE from 'three';
 import { ask } from './ui.js';
-import { DRAW_SIZE, MOVES, bodyColor, creatureModel, drawStrokes, hasInk, isSharedLifePart } from './life.js';
+import { DRAW_SIZE, EYE_SIZES, MOVES, bodyColor, creatureModel, drawEyes, drawStrokes, eyeMode, hasInk, isSharedLifePart } from './life.js';
 
 const PALETTE = ['#1d1d1f', '#ffffff', '#e8453c', '#ff8a2a', '#ffd23f', '#7bc950', '#2e9e5b', '#3fb6e8', '#3d5ce0', '#9b5de5', '#f278b6', '#8b5a2b'];
 const SIZES = [{ label: 'Thin', w: 4 }, { label: 'Medium', w: 9 }, { label: 'Thick', w: 18 }, { label: 'Huge', w: 34 }];
@@ -26,6 +26,10 @@ export function openStudio(start) {
   let color = d.strokes.findLast?.((s) => !s.e)?.c ?? '#7bc950';
   let width = 9;
   let erasing = false;
+  let placing = false; // tapping puts eyes instead of drawing
+  let eyeR = 11;
+  life.eyes = eyeMode(life);
+  life.eyeSpots ??= [];
 
   return new Promise((resolve) => {
     // ----- Drawing canvas -----
@@ -35,16 +39,27 @@ export function openStudio(start) {
     const redraw = () => {
       ctx.clearRect(0, 0, PX, PX);
       drawStrokes(ctx, d.strokes, PX / DRAW_SIZE);
+      if (life.eyes === 'place') drawEyes(ctx, life.eyeSpots, PX / DRAW_SIZE);
       empty.hidden = hasInk(d);
+      canvas.classList.toggle('placing', placing);
     };
     const empty = el('div', { className: 'studio-empty', textContent: 'Draw here! Draw around a shape and it fills in.' });
 
+    const placeHint = el('div', { className: 'studio-place-hint', textContent: 'Tap the drawing to put an eye there. Tap an eye to take it away. Pick a color to go back to drawing.', hidden: true });
     let current = null;
     const toDraw = (e) => {
       const r = canvas.getBoundingClientRect();
       return [Math.round(((e.clientX - r.left) / r.width) * DRAW_SIZE), Math.round(((e.clientY - r.top) / r.height) * DRAW_SIZE)];
     };
     canvas.addEventListener('pointerdown', (e) => {
+      if (placing) {
+        // Tap an eye to take it away, or tap anywhere else to add one.
+        const [x, y] = toDraw(e);
+        const hit = life.eyeSpots.findIndex(([ex, ey, er]) => Math.hypot(x - ex, y - ey) <= er + 3);
+        if (hit >= 0) life.eyeSpots.splice(hit, 1); else life.eyeSpots.push([x, y, eyeR]);
+        redraw(); rebuild();
+        return;
+      }
       canvas.setPointerCapture?.(e.pointerId);
       current = { c: color, w: width, p: toDraw(e) };
       if (erasing) current.e = 1;
@@ -70,22 +85,27 @@ export function openStudio(start) {
     // Built once: rebuilding this row while the color picker is open would close the picker.
     const swatchButtons = PALETTE.map((c) => {
       const b = el('button', { className: 'swatch', title: c, style: `background:${c}` });
-      b.addEventListener('click', () => { color = c; custom.value = c; erasing = false; renderTools(); });
+      b.addEventListener('click', () => { color = c; custom.value = c; erasing = false; placing = false; renderTools(); });
       return b;
     });
     swatches.append(...swatchButtons, custom);
-    const renderSwatches = () => swatchButtons.forEach((b, i) => b.classList.toggle('on', !erasing && PALETTE[i] === color));
-    custom.addEventListener('input', () => { color = custom.value; erasing = false; renderTools(); });
+    const renderSwatches = () => swatchButtons.forEach((b, i) => b.classList.toggle('on', !erasing && !placing && PALETTE[i] === color));
+    custom.addEventListener('input', () => { color = custom.value; erasing = false; placing = false; renderTools(); });
     const sizes = el('div', { className: 'chips' });
     const tools = el('div', { className: 'chips' });
     const renderTools = () => {
       renderSwatches();
-      sizes.replaceChildren(...SIZES.map((s) => chip(s.label, s.w === width, () => { width = s.w; renderTools(); })));
+      sizes.replaceChildren(...(placing
+        ? EYE_SIZES.map((s) => chip(`${s.label} eye`, s.r === eyeR, () => { eyeR = s.r; renderTools(); }))
+        : SIZES.map((s) => chip(s.label, s.w === width, () => { width = s.w; renderTools(); }))));
       tools.replaceChildren(
-        chip('Eraser', erasing, () => { erasing = !erasing; renderTools(); }),
-        chip('Undo', false, () => { d.strokes.pop(); redraw(); rebuild(); }),
-        chip('Clear', false, () => { d.strokes.length = 0; redraw(); rebuild(); }),
+        chip('Eyes', placing, () => { placing = !placing; erasing = false; if (placing) setEyes('place'); renderTools(); redraw(); }),
+        chip('Eraser', erasing, () => { erasing = !erasing; placing = false; renderTools(); redraw(); }),
+        chip('Undo', false, () => { if (placing) life.eyeSpots.pop(); else d.strokes.pop(); redraw(); rebuild(); }),
+        chip('Clear', false, () => { d.strokes.length = 0; life.eyeSpots.length = 0; redraw(); rebuild(); }),
       );
+      placeHint.hidden = !placing;
+      renderEyeChoice();
     };
 
     // ----- 3D preview (the "made better" version) -----
@@ -156,8 +176,15 @@ export function openStudio(start) {
     autoBody.addEventListener('click', () => { d.body = null; rebuild(); });
     bodyPick.addEventListener('click', () => { if (!d.body) d.body = bodyPick.value; });
 
-    const eyes = el('input', { type: 'checkbox', checked: life.eyes });
-    eyes.addEventListener('change', () => { life.eyes = eyes.checked; rebuild(); });
+    const eyeChoice = el('div', { className: 'chips' });
+    function setEyes(mode) { life.eyes = mode; if (mode !== 'place') placing = false; rebuild(); }
+    function renderEyeChoice() {
+      eyeChoice.replaceChildren(
+        chip('Automatic', life.eyes === 'auto', () => { setEyes('auto'); renderTools(); redraw(); }),
+        chip('I put them', life.eyes === 'place', () => { setEyes('place'); placing = true; renderTools(); redraw(); }),
+        chip('No eyes', life.eyes === 'none', () => { setEyes('none'); renderTools(); redraw(); }),
+      );
+    }
 
     const moves = el('div', { className: 'chips' });
     const renderMoves = () => moves.replaceChildren(...MOVES.map((m) => {
@@ -192,7 +219,7 @@ export function openStudio(start) {
       removeEventListener('keydown', onKey, true);
       resolve(result);
     };
-    const before = JSON.stringify(start);
+    const before = JSON.stringify(life); // after old saves were tidied up above
     cancel.addEventListener('click', async () => {
       if (JSON.stringify(life) !== before) {
         const yes = await ask('Throw away your changes?', 'Your drawing will not be saved.', [
@@ -222,6 +249,7 @@ export function openStudio(start) {
       el('div', { className: 'studio-main' }, [
         el('div', { className: 'studio-left' }, [
           el('div', { className: 'studio-paper' }, [canvas, empty]),
+          placeHint,
           swatches,
           el('div', { className: 'studio-tools' }, [sizes, tools]),
         ]),
@@ -229,7 +257,7 @@ export function openStudio(start) {
           el('div', { className: 'studio-stage' }, [view, el('div', { className: 'studio-stage-label', textContent: 'In 3D' })]),
           lbl('Name', el('div', { className: 'name-row' }, [name, dice])),
           lbl('Body color', el('div', { className: 'name-row' }, [bodyPick, autoBody])),
-          el('div', { className: 'field' }, el('label', { className: 'toggle' }, [eyes, 'Googly eyes'])),
+          lbl('Googly eyes', eyeChoice),
           lbl('How it moves', moves),
           el('div', { className: 'studio-nums' }, [
             lbl('Height (meters)', sizeBox),

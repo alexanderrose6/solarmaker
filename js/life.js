@@ -21,7 +21,24 @@ export const MOVES = [
 
 const newId = () => 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 export function newLife() {
-  return { id: newId(), name: 'Blob', drawing: { strokes: [], body: null }, eyes: true, move: 'walk', size: 1.2, count: 5 };
+  return { id: newId(), name: 'Blob', drawing: { strokes: [], body: null }, eyes: 'auto', eyeSpots: [], move: 'walk', size: 1.2, count: 5 };
+}
+
+// Eyes: 'auto' (the game picks the spot), 'place' (you tap where each eye goes), or 'none'.
+// Older creatures saved eyes as true/false.
+export const eyeMode = (life) => (life.eyes === false || life.eyes === 'none' ? 'none' : life.eyes === 'place' ? 'place' : 'auto');
+export const EYE_SIZES = [{ label: 'Small', r: 7 }, { label: 'Medium', r: 11 }, { label: 'Big', r: 17 }, { label: 'Huge', r: 26 }];
+
+// Placed eyes on the flat drawing, so you can see where they'll go. spots = [[x, y, radius], ...]
+export function drawEyes(ctx, spots, scale) {
+  for (const [x, y, r] of spots) {
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#1d1d1f';
+    ctx.lineWidth = Math.max(1, r * scale * 0.14);
+    ctx.beginPath(); ctx.arc(x * scale, y * scale, r * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#0a0a0a';
+    ctx.beginPath(); ctx.arc(x * scale, (y + r * 0.12) * scale, r * scale * 0.5, 0, Math.PI * 2); ctx.fill();
+  }
 }
 
 // Draw the strokes (smooth curves) onto a 2D canvas. map turns drawing space into canvas pixels.
@@ -204,7 +221,7 @@ function skinTexture(drawing) {
 
 // Build the 3D body. Returns null for an empty drawing.
 // The creature stands on y = 0, is 1 unit tall, and faces +z.
-export function buildCreature(drawing) {
+export function buildCreature(drawing, spots = null) {
   if (!hasInk(drawing)) return null;
   const { inside, soft } = insideMask(drawing);
   const { h, edge } = heights(inside);
@@ -275,7 +292,16 @@ export function buildCreature(drawing) {
     }
   }
   const eyes = [];
-  if (best) {
+  if (spots) {
+    // Eyes exactly where you put them.
+    for (const [x, y, r] of spots) {
+      const gx = MARGIN + x * SCALE - 0.5, gy = MARGIN + y * SCALE - 0.5; // grid position of that spot
+      const k = Math.round(gy) * G + Math.round(gx);
+      const rr = (r * SCALE) / G / height;
+      const z = (inside[k] ? h[k] : 0) / G / height;
+      eyes.push({ x: ((gx + 0.5) / G - cx) / height, y: (1 - (gy + 0.5) / G - bb.min.y) / height, z: z + rr * 0.15, r: rr });
+    }
+  } else if (best) {
     const toLocal = (gx, gy) => [((gx + 0.5) / G - cx) / height, (1 - (gy + 0.5) / G - bb.min.y) / height];
     const r = Math.max(1.6, Math.min(best.run * 0.13, span * 0.12)) / G / height;
     const zAt = (gx) => h[best.y * G + Math.round(gx)] / G / height;
@@ -294,12 +320,13 @@ const black = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.15 
 
 // A ready-to-place creature model (1 unit tall). Build once per kind, then clone.
 export function creatureModel(life) {
-  const parts = buildCreature(life.drawing);
+  const mode = eyeMode(life);
+  const parts = buildCreature(life.drawing, mode === 'place' ? life.eyeSpots ?? [] : null);
   if (!parts) return null;
   const group = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ map: parts.texture, roughness: 0.62, metalness: 0 });
   group.add(new THREE.Mesh(parts.geometry, mat));
-  if (life.eyes) {
+  if (mode !== 'none') {
     for (const e of parts.eyes) {
       const eye = new THREE.Mesh(eyeGeo, white);
       eye.position.set(e.x, e.y, e.z);
