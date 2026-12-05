@@ -72,10 +72,17 @@ function minDistance(p) {
   return system.sun.size * 1.6 + p.size * (p.rings ? 2.5 : 1.3) + 3;
 }
 
+let listTimer;
+function refreshListSoon() {
+  clearTimeout(listTimer);
+  listTimer = setTimeout(() => ui?.renderList(), 50);
+}
+
 function addView(p) {
   const view = new PlanetView(scene, p);
   view.setOrbitRadius(Math.max(p.distance, minDistance(p)));
   view.labelEl.addEventListener('click', () => select({ kind: 'planet', id: p.id }));
+  view.onLook = refreshListSoon; // new paint job: update its picture in the list
   planetViews.set(p.id, view);
   return view;
 }
@@ -222,6 +229,7 @@ function refreshDistances() {
 
 const ui = setupUI(system, {
   changed: save,
+  planetThumb: (id) => planetViews.get(id)?.thumb,
   select: (sel) => select(sel),
   focus: (sel) => focusOn(sel),
   deselect: () => select(null, false),

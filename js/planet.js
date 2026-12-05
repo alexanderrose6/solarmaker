@@ -53,6 +53,19 @@ function getMoonTextures() {
   return moonTextures;
 }
 
+// A tiny round picture of the planet (the middle of its painted map), for the list on the left.
+function planetThumb(img) {
+  const S = 48;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.beginPath();
+  ctx.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.drawImage(img, img.width * 0.25, img.height * 0.05, img.width * 0.5, img.height * 0.9, 0, 0, S, S);
+  return c.toDataURL();
+}
+
 export class PlanetView {
   constructor(scene, data) {
     this.scene = scene;
@@ -127,6 +140,8 @@ export class PlanetView {
     const tex = generateSurface(d.type, d.color, d.seed, 1024, surfaceExtra(d));
     this.disposeTextures();
     this.textures = tex;
+    this.thumb = planetThumb(tex.map.image);
+    this.onLook?.();
     const m = this.material;
     m.color.set(0xffffff);
     m.map = tex.map;

@@ -146,7 +146,7 @@ export function setupUI(system, api) {
     const list = $('#planetList');
     list.replaceChildren(...system.planets.map((p) => {
       const b = el('button', { className: 'item' }, [
-        el('span', { className: 'dot', style: `background:${p.color}` }),
+        el('span', { className: 'dot', style: api.planetThumb?.(p.id) ? `background: center / cover url(${api.planetThumb(p.id)})` : `background:${p.color}` }),
         el('span', {}, [el('div', { className: 'name', textContent: p.name }), el('div', { className: 'kind', textContent: (p.type === 'theme' ? themeLabel(p.theme) : typeInfo(p.type).label) + (p.rings ? ' · rings' : '') + (p.moons ? ` · ${p.moons} moon${p.moons > 1 ? 's' : ''}` : '') })]),
       ]);
       b.classList.toggle('selected', selected?.kind === 'planet' && selected.id === p.id);

@@ -76,3 +76,7 @@ Still to ask Theo: the game's name (it's "Solar System Maker" for now). Travel i
 - **Treasures (natural valuable things):** gold, silver, copper, diamonds, emeralds, rubies, sapphires, amethyst, and glow crystals (the one made-up kind). Each has a real fact and a coin value roughly matching real rarity. A planet's `p.treasures` maps kind → how many (no limit; at most 300 of each shown). They sparkle so you can spot them, sit near where you land, and you collect one by walking into it. Gas giants have none (nothing to stand on).
 - **Collected treasure is kept with the solar system** (`system.bag`), shown while exploring with its total coin value. Treasures grow back each time you land, so there's always more to find.
 - **Eyes have three choices** (Theo's request): **Automatic** (the game picks the spot), **I put them** (tap the drawing to add an eye, tap an eye to remove it; four sizes; any number of eyes), or **No eyes**. Saved as `life.eyes` = `'auto' | 'place' | 'none'`, with placed eyes in `life.eyeSpots` as `[x, y, radius]` in drawing space. Older saves with `eyes: true/false` count as Automatic/No eyes.
+
+#### Planet list pictures
+
+- **Each planet in the left list shows a tiny picture of the planet itself** (Theo's request), cut from its painted surface, not a single stored color. A planet's `color` setting often doesn't match how it looks (pizza, mixed or theme planets), so the list always uses the real paint. The picture updates whenever the planet is repainted. Code: `planetThumb` in `js/planet.js`.
