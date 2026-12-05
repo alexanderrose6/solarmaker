@@ -5,7 +5,7 @@ import { kelvinToRgb } from './state.js';
 
 const RADIUS = 2000;
 
-export function createStarfield(pixelRatio) {
+export function createStarfield(pixelRatio, withNebula = true) {
   const group = new THREE.Group();
   const rnd = mulberry32(424242);
   const dot = glowTexture(64, [[0, 1], [0.25, 0.85], [0.5, 0.2], [1, 0]]);
@@ -44,6 +44,7 @@ export function createStarfield(pixelRatio) {
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
+      fog: false,
     });
     return new THREE.Points(geo, mat);
   }
@@ -52,7 +53,7 @@ export function createStarfield(pixelRatio) {
   group.add(layer(1400, 3.4, 1.0, false));
   group.add(layer(160, 5.5, 1.2, false));
   group.add(layer(22000, 1.8, 0.45, true));
-  group.add(createNebula());
+  if (withNebula) group.add(createNebula());
 
   group.rotation.set(1.05, 0.3, 0.45);
   return group;

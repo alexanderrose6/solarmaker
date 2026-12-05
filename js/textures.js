@@ -116,17 +116,157 @@ function toTexture(c, srgb) {
 }
 
 /**
+ * The math that decides what a planet looks like at any point on it.
+ * Used both to paint the planet seen from space and to build the ground you walk on,
+ * so the two always match. Call sample(px, py, pz, out) with a point on the unit sphere.
+ */
+export function makeSurfaceSampler(type, hex, seed) {
+  const n = createNoise3D(seed);
+  const n2 = createNoise3D(seed + 1013);
+  const rnd = mulberry32(seed + 7);
+  const [br, bg, bb] = hexToRgb01(hex);
+
+  // Gas giant storm (a "great spot") and band phases.
+  const stormLon = rnd() * Math.PI * 2;
+  const stormLat = (rnd() - 0.5) * 0.9;
+  const phase1 = rnd() * 10, phase2 = rnd() * 10;
+  const bandFreq = 20 + rnd() * 14;
+  const cream = [0.93, 0.88, 0.78];
+
+  return function sample(px, py, pz, out) {
+    const alat = Math.abs(py);
+    const lat = Math.asin(Math.max(-1, Math.min(1, py)));
+    let r, g, b, height = 0.5, rough = 0.9, er = 0, eg = 0, eb = 0, cloud = 0;
+    let elev = 0, land = false, water = false;
+
+    if (type === 'gas') {
+      const turb = fbm(n, px * 2.0, py * 7.0, pz * 2.0, 5);
+      const t = py + turb * 0.035;
+      const b1 = 0.5 + 0.5 * Math.sin(t * bandFreq + phase1);
+      const b2 = 0.5 + 0.5 * Math.sin(t * bandFreq * 0.43 + phase2 + turb * 2.5);
+      const streak = fbm(n2, px * 3, py * 50, pz * 3, 3);
+      r = lerp(br * 0.42, br, b1); g = lerp(bg * 0.42, bg, b1); b = lerp(bb * 0.42, bb, b1);
+      r = lerp(r, lerp(br, cream[0], 0.6), b2 * 0.55);
+      g = lerp(g, lerp(bg, cream[1], 0.6), b2 * 0.55);
+      b = lerp(b, lerp(bb, cream[2], 0.6), b2 * 0.55);
+      const k = 0.92 + streak * 0.18;
+      r *= k; g *= k; b *= k;
+      // Storm spot: an oval that swirls a darker, redder color.
+      let dLon = Math.atan2(pz, px) - stormLon;
+      dLon = Math.atan2(Math.sin(dLon), Math.cos(dLon));
+      const e = (dLon * Math.cos(stormLat) / 0.22) ** 2 + ((lat - stormLat) / 0.11) ** 2;
+      if (e < 1.6) {
+        const s = smooth(1.6, 0.2, e + turb * 0.6);
+        const ring = smooth(0.5, 0.9, e) * smooth(1.4, 0.9, e);
+        r = lerp(r, br * 0.75 + 0.22, s * 0.85) * (1 - ring * 0.15);
+        g = lerp(g, bg * 0.6 + 0.06, s * 0.85) * (1 - ring * 0.15);
+        b = lerp(b, bb * 0.5, s * 0.85) * (1 - ring * 0.15);
+      }
+      rough = 1;
+      elev = turb * 0.3;
+    } else {
+      // Shared landscape height with "warping" so shapes look natural, not blobby.
+      const w = fbm(n, px * 1.3 + 3.1, py * 1.3 - 1.7, pz * 1.3 + 0.4, 3);
+
+      if (type === 'earth' || type === 'ocean') {
+        const isEarth = type === 'earth';
+        const f = isEarth ? 1.1 : 1.6;
+        const hc = fbm(n, px * f + w * 0.8, py * f + w * 0.8, pz * f + w * 0.8, 6);
+        const sea = isEarth ? 0.02 : 0.26;
+        if (hc < sea) {
+          const depth = clamp01((sea - hc) * (isEarth ? 4 : 2.5));
+          if (isEarth) {
+            r = lerp(0.07, 0.01, depth); g = lerp(0.33, 0.05, depth); b = lerp(0.45, 0.19, depth);
+          } else {
+            r = lerp(br * 0.9 + 0.08, br * 0.18, depth);
+            g = lerp(bg * 0.9 + 0.12, bg * 0.2, depth);
+            b = lerp(bb * 0.9 + 0.1, bb * 0.3, depth);
+          }
+          rough = 0.28; height = 0.4; water = true;
+        } else {
+          const e = clamp01((hc - sea) * (isEarth ? 3 : 5));
+          const detail = 0.85 + 0.3 * fbm(n2, px * 12, py * 12, pz * 12, 2);
+          if (isEarth) {
+            const dry = smooth(-0.05, 0.3, fbm(n2, px * 1.7 + 7, py * 1.7, pz * 1.7, 3) + (0.3 - Math.abs(alat - 0.35)) * 0.4);
+            r = lerp(br, 0.58, dry * 0.8); g = lerp(bg, 0.48, dry * 0.8); b = lerp(bb, 0.32, dry * 0.8);
+            const m = smooth(0.35, 0.7, e);
+            r = lerp(r, 0.36, m); g = lerp(g, 0.33, m); b = lerp(b, 0.3, m);
+            const snow = smooth(0.78, 0.92, e);
+            r = lerp(r, 0.93, snow); g = lerp(g, 0.95, snow); b = lerp(b, 0.97, snow);
+          } else {
+            r = lerp(0.76, 0.22, smooth(0.05, 0.4, e));
+            g = lerp(0.7, 0.42, smooth(0.05, 0.4, e));
+            b = lerp(0.5, 0.16, smooth(0.05, 0.4, e));
+          }
+          r *= detail; g *= detail; b *= detail;
+          rough = 0.85; height = 0.45 + e * 0.55; land = e < 0.75;
+        }
+        // Ice caps at the poles.
+        const capEdge = isEarth ? 0.8 : 0.9;
+        const cap = smooth(capEdge, capEdge + 0.06, alat + fbm(n2, px * 4, py * 4, pz * 4, 3) * 0.08);
+        r = lerp(r, 0.92, cap); g = lerp(g, 0.95, cap); b = lerp(b, 0.98, cap);
+        rough = lerp(rough, 0.55, cap);
+        // Clouds (stretched a little sideways like real weather).
+        const c = fbm(n2, px * 2.2 + w * 1.5 + 30, py * 3.6 + w, pz * 2.2 + w * 1.5, 5);
+        cloud = smooth(isEarth ? 0.08 : 0.12, 0.45, c) * 0.85;
+        elev = hc - sea;
+        if (cap > 0.5) land = false;
+      } else {
+        const h = fbm(n, px * 1.8 + w * 0.7, py * 1.8 + w * 0.7, pz * 1.8 + w * 0.7, 6);
+        const s0 = clamp01(0.5 + h);
+
+        if (type === 'rocky') {
+          const d = fbm(n2, px * 7, py * 7, pz * 7, 3);
+          const ridge = 1 - Math.abs(n2(px * 3 + 9, py * 3, pz * 3));
+          const s = clamp01(0.5 + h * 0.9 + d * 0.15 + (ridge - 0.7) * 0.2);
+          const v = fbm(n2, px * 1.2 + 40, py * 1.2, pz * 1.2, 2) * 0.14;
+          const k = 0.35 + 0.85 * s;
+          r = br * k + v; g = bg * k + v * 0.9; b = bb * k + v * 0.8;
+          height = s; rough = 0.95; elev = s - 0.5;
+        } else if (type === 'desert') {
+          const dune = Math.sin(px * 26 + pz * 17 + w * 8) * 0.5 + 0.5;
+          const canyon = smooth(0.9, 0.985, 1 - Math.abs(n2(px * 2.5 + w, py * 2.5 + w, pz * 2.5 + w)));
+          const s = clamp01(0.55 + h * 0.8 + (dune - 0.5) * 0.08);
+          const k = (0.55 + 0.6 * s) * (1 - canyon * 0.5);
+          r = br * k; g = bg * k; b = bb * k;
+          height = s - canyon * 0.4; rough = 0.95; elev = height - 0.5;
+        } else if (type === 'ice') {
+          r = lerp(br, 0.94, 0.35 + 0.3 * s0);
+          g = lerp(bg, 0.97, 0.35 + 0.3 * s0);
+          b = lerp(bb, 1.0, 0.35 + 0.3 * s0);
+          const cr = 1 - Math.abs(fbm(n2, px * 4 + w, py * 4 + w, pz * 4 + w, 2));
+          const crack = smooth(0.93, 0.99, cr);
+          r = lerp(r, br * 0.45, crack * 0.8); g = lerp(g, bg * 0.5, crack * 0.8); b = lerp(b, bb * 0.6, crack * 0.8);
+          height = 0.5 + s0 * 0.4 - crack * 0.4; rough = 0.3 + crack * 0.4; elev = height - 0.7;
+        } else {
+          // lava
+          const rock = 0.05 + 0.13 * s0 + 0.05 * fbm(n2, px * 8, py * 8, pz * 8, 2);
+          r = rock * 1.05; g = rock * 0.95; b = rock * 0.9;
+          const cr = 1 - Math.abs(n2(px * 3 + w * 2, py * 3 + w * 2, pz * 3 + w * 2));
+          let glow = smooth(0.9, 0.99, cr) * (1 - s0 * 0.7);
+          glow = Math.max(glow, smooth(0.3, 0.22, s0));
+          er = br * glow; eg = bg * glow; eb = bb * glow;
+          r = lerp(r, br * 0.6, glow); g = lerp(g, bg * 0.6, glow); b = lerp(b, bb * 0.6, glow);
+          height = s0 * (1 - glow); rough = 0.9; elev = s0 - 0.5 - glow * 0.03;
+        }
+      }
+    }
+
+    out.r = clamp01(r); out.g = clamp01(g); out.b = clamp01(b);
+    out.height = height; out.rough = rough; out.cloud = cloud;
+    out.er = er; out.eg = eg; out.eb = eb;
+    out.elev = elev; out.land = land; out.water = water;
+    return out;
+  };
+}
+
+/**
  * Paint a planet surface. Returns textures for color, bumps, shininess,
  * and (for some types) glow and clouds.
  */
 export function generateSurface(type, hex, seed, width = 1024) {
   const W = width, H = width / 2;
-  const n = createNoise3D(seed);
-  const n2 = createNoise3D(seed + 1013);
-  const rnd = mulberry32(seed + 7);
-  const base = hexToRgb01(hex);
-  const [br, bg, bb] = base;
-
+  const sample = makeSurfaceSampler(type, hex, seed);
   const hasClouds = type === 'earth' || type === 'ocean';
   const hasGlow = type === 'lava';
 
@@ -143,142 +283,23 @@ export function generateSurface(type, hex, seed, width = 1024) {
     const lon = ((x + 0.5) / W) * Math.PI * 2;
     cosLon[x] = Math.cos(lon); sinLon[x] = Math.sin(lon);
   }
-
-  // Gas giant storm (a "great spot") and band phases.
-  const stormLon = rnd() * Math.PI * 2;
-  const stormLat = (rnd() - 0.5) * 0.9;
-  const phase1 = rnd() * 10, phase2 = rnd() * 10;
-  const bandFreq = 20 + rnd() * 14;
-  const cream = [0.93, 0.88, 0.78];
-
+  const o = {};
   for (let y = 0; y < H; y++) {
     const lat = (0.5 - (y + 0.5) / H) * Math.PI;
-    const cy = Math.cos(lat), py = Math.sin(lat), alat = Math.abs(py);
+    const cy = Math.cos(lat), py = Math.sin(lat);
     for (let x = 0; x < W; x++) {
-      const px = cy * cosLon[x], pz = cy * sinLon[x];
-      let r, g, b, height = 0.5, rough = 0.9, er = 0, eg = 0, eb = 0, cloud = 0;
-
-      if (type === 'gas') {
-        const turb = fbm(n, px * 2.0, py * 7.0, pz * 2.0, 5);
-        const t = py + turb * 0.035;
-        const b1 = 0.5 + 0.5 * Math.sin(t * bandFreq + phase1);
-        const b2 = 0.5 + 0.5 * Math.sin(t * bandFreq * 0.43 + phase2 + turb * 2.5);
-        const streak = fbm(n2, px * 3, py * 50, pz * 3, 3);
-        r = lerp(br * 0.42, br, b1); g = lerp(bg * 0.42, bg, b1); b = lerp(bb * 0.42, bb, b1);
-        r = lerp(r, lerp(br, cream[0], 0.6), b2 * 0.55);
-        g = lerp(g, lerp(bg, cream[1], 0.6), b2 * 0.55);
-        b = lerp(b, lerp(bb, cream[2], 0.6), b2 * 0.55);
-        const k = 0.92 + streak * 0.18;
-        r *= k; g *= k; b *= k;
-        // Storm spot: an oval that swirls a darker, redder color.
-        let dLon = Math.atan2(sinLon[x], cosLon[x]) - stormLon;
-        dLon = Math.atan2(Math.sin(dLon), Math.cos(dLon));
-        const e = (dLon * Math.cos(stormLat) / 0.22) ** 2 + ((lat - stormLat) / 0.11) ** 2;
-        if (e < 1.6) {
-          const s = smooth(1.6, 0.2, e + turb * 0.6);
-          const ring = smooth(0.5, 0.9, e) * smooth(1.4, 0.9, e);
-          r = lerp(r, br * 0.75 + 0.22, s * 0.85) * (1 - ring * 0.15);
-          g = lerp(g, bg * 0.6 + 0.06, s * 0.85) * (1 - ring * 0.15);
-          b = lerp(b, bb * 0.5, s * 0.85) * (1 - ring * 0.15);
-        }
-        rough = 1;
-      } else {
-        // Shared landscape height with "warping" so shapes look natural, not blobby.
-        const w = fbm(n, px * 1.3 + 3.1, py * 1.3 - 1.7, pz * 1.3 + 0.4, 3);
-
-        if (type === 'earth' || type === 'ocean') {
-          const isEarth = type === 'earth';
-          const f = isEarth ? 1.1 : 1.6;
-          const hc = fbm(n, px * f + w * 0.8, py * f + w * 0.8, pz * f + w * 0.8, 6);
-          const sea = isEarth ? 0.02 : 0.26;
-          if (hc < sea) {
-            const depth = clamp01((sea - hc) * (isEarth ? 4 : 2.5));
-            if (isEarth) {
-              r = lerp(0.07, 0.01, depth); g = lerp(0.33, 0.05, depth); b = lerp(0.45, 0.19, depth);
-            } else {
-              r = lerp(br * 0.9 + 0.08, br * 0.18, depth);
-              g = lerp(bg * 0.9 + 0.12, bg * 0.2, depth);
-              b = lerp(bb * 0.9 + 0.1, bb * 0.3, depth);
-            }
-            rough = 0.28; height = 0.4;
-          } else {
-            const e = clamp01((hc - sea) * (isEarth ? 3 : 5));
-            const detail = 0.85 + 0.3 * fbm(n2, px * 12, py * 12, pz * 12, 2);
-            if (isEarth) {
-              const dry = smooth(-0.05, 0.3, fbm(n2, px * 1.7 + 7, py * 1.7, pz * 1.7, 3) + (0.3 - Math.abs(alat - 0.35)) * 0.4);
-              r = lerp(br, 0.58, dry * 0.8); g = lerp(bg, 0.48, dry * 0.8); b = lerp(bb, 0.32, dry * 0.8);
-              const m = smooth(0.35, 0.7, e);
-              r = lerp(r, 0.36, m); g = lerp(g, 0.33, m); b = lerp(b, 0.3, m);
-              const snow = smooth(0.78, 0.92, e);
-              r = lerp(r, 0.93, snow); g = lerp(g, 0.95, snow); b = lerp(b, 0.97, snow);
-            } else {
-              r = lerp(0.76, 0.22, smooth(0.05, 0.4, e));
-              g = lerp(0.7, 0.42, smooth(0.05, 0.4, e));
-              b = lerp(0.5, 0.16, smooth(0.05, 0.4, e));
-            }
-            r *= detail; g *= detail; b *= detail;
-            rough = 0.85; height = 0.45 + e * 0.55;
-          }
-          // Ice caps at the poles.
-          const capEdge = isEarth ? 0.8 : 0.9;
-          const cap = smooth(capEdge, capEdge + 0.06, alat + fbm(n2, px * 4, py * 4, pz * 4, 3) * 0.08);
-          r = lerp(r, 0.92, cap); g = lerp(g, 0.95, cap); b = lerp(b, 0.98, cap);
-          rough = lerp(rough, 0.55, cap);
-          // Clouds (stretched a little sideways like real weather).
-          const c = fbm(n2, px * 2.2 + w * 1.5 + 30, py * 3.6 + w, pz * 2.2 + w * 1.5, 5);
-          cloud = smooth(isEarth ? 0.08 : 0.12, 0.45, c) * 0.85;
-        } else {
-          const h = fbm(n, px * 1.8 + w * 0.7, py * 1.8 + w * 0.7, pz * 1.8 + w * 0.7, 6);
-          const s0 = clamp01(0.5 + h);
-
-          if (type === 'rocky') {
-            const d = fbm(n2, px * 7, py * 7, pz * 7, 3);
-            const ridge = 1 - Math.abs(n2(px * 3 + 9, py * 3, pz * 3));
-            const s = clamp01(0.5 + h * 0.9 + d * 0.15 + (ridge - 0.7) * 0.2);
-            const v = fbm(n2, px * 1.2 + 40, py * 1.2, pz * 1.2, 2) * 0.14;
-            const k = 0.35 + 0.85 * s;
-            r = br * k + v; g = bg * k + v * 0.9; b = bb * k + v * 0.8;
-            height = s; rough = 0.95;
-          } else if (type === 'desert') {
-            const dune = Math.sin(px * 26 + pz * 17 + w * 8) * 0.5 + 0.5;
-            const canyon = smooth(0.9, 0.985, 1 - Math.abs(n2(px * 2.5 + w, py * 2.5 + w, pz * 2.5 + w)));
-            const s = clamp01(0.55 + h * 0.8 + (dune - 0.5) * 0.08);
-            const k = (0.55 + 0.6 * s) * (1 - canyon * 0.5);
-            r = br * k; g = bg * k; b = bb * k;
-            height = s - canyon * 0.4; rough = 0.95;
-          } else if (type === 'ice') {
-            r = lerp(br, 0.94, 0.35 + 0.3 * s0);
-            g = lerp(bg, 0.97, 0.35 + 0.3 * s0);
-            b = lerp(bb, 1.0, 0.35 + 0.3 * s0);
-            const cr = 1 - Math.abs(fbm(n2, px * 4 + w, py * 4 + w, pz * 4 + w, 2));
-            const crack = smooth(0.93, 0.99, cr);
-            r = lerp(r, br * 0.45, crack * 0.8); g = lerp(g, bg * 0.5, crack * 0.8); b = lerp(b, bb * 0.6, crack * 0.8);
-            height = 0.5 + s0 * 0.4 - crack * 0.4; rough = 0.3 + crack * 0.4;
-          } else {
-            // lava
-            const rock = 0.05 + 0.13 * s0 + 0.05 * fbm(n2, px * 8, py * 8, pz * 8, 2);
-            r = rock * 1.05; g = rock * 0.95; b = rock * 0.9;
-            const cr = 1 - Math.abs(n2(px * 3 + w * 2, py * 3 + w * 2, pz * 3 + w * 2));
-            let glow = smooth(0.9, 0.99, cr) * (1 - s0 * 0.7);
-            glow = Math.max(glow, smooth(0.3, 0.22, s0));
-            er = br * glow; eg = bg * glow; eb = bb * glow;
-            r = lerp(r, br * 0.6, glow); g = lerp(g, bg * 0.6, glow); b = lerp(b, bb * 0.6, glow);
-            height = s0 * (1 - glow); rough = 0.9;
-          }
-        }
-      }
-
+      sample(cy * cosLon[x], py, cy * sinLon[x], o);
       const i = (y * W + x) * 4;
-      mapI.data[i] = clamp01(r) * 255; mapI.data[i + 1] = clamp01(g) * 255; mapI.data[i + 2] = clamp01(b) * 255; mapI.data[i + 3] = 255;
-      const hv = clamp01(height) * 255;
+      mapI.data[i] = o.r * 255; mapI.data[i + 1] = o.g * 255; mapI.data[i + 2] = o.b * 255; mapI.data[i + 3] = 255;
+      const hv = clamp01(o.height) * 255;
       bumpI.data[i] = hv; bumpI.data[i + 1] = hv; bumpI.data[i + 2] = hv; bumpI.data[i + 3] = 255;
-      const rv = clamp01(rough) * 255;
+      const rv = clamp01(o.rough) * 255;
       roughI.data[i] = rv; roughI.data[i + 1] = rv; roughI.data[i + 2] = rv; roughI.data[i + 3] = 255;
       if (hasGlow) {
-        glowI.data[i] = clamp01(er) * 255; glowI.data[i + 1] = clamp01(eg) * 255; glowI.data[i + 2] = clamp01(eb) * 255; glowI.data[i + 3] = 255;
+        glowI.data[i] = clamp01(o.er) * 255; glowI.data[i + 1] = clamp01(o.eg) * 255; glowI.data[i + 2] = clamp01(o.eb) * 255; glowI.data[i + 3] = 255;
       }
       if (hasClouds) {
-        cloudI.data[i] = 255; cloudI.data[i + 1] = 255; cloudI.data[i + 2] = 255; cloudI.data[i + 3] = cloud * 255;
+        cloudI.data[i] = 255; cloudI.data[i + 1] = 255; cloudI.data[i + 2] = 255; cloudI.data[i + 3] = o.cloud * 255;
       }
     }
   }

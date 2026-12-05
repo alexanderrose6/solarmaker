@@ -3,7 +3,8 @@
 A 3D game in the web browser where you build your own solar system. Made by Theo and his dad Alex.
 
 **Step 1 (done):** make your own star and planets and watch them orbit.
-Next: fly down and walk around a planet, then design creatures that live there, then save and share.
+**Step 2 (done):** press **Explore planet** to stand on a planet and walk around it.
+Next: design creatures that live there, then save and share.
 See [docs/DECISIONS.md](docs/DECISIONS.md) for the full plan.
 
 ## How to play
@@ -27,6 +28,7 @@ You need internet the first time, because the 3D engine (Three.js) loads from th
 - **+ Add a planet** makes a new one. **Surprise me** makes a random one.
 - **Space bar** pauses time. The **Time speed** slider speeds orbits up or slows them down.
 - Every slider has a number box: type any number you like (there are no limits, but giant numbers can make the game slow).
+- **Explore planet** (in a planet's settings) lands you on it. Click and move the mouse to look around, W A S D or arrow keys to walk, Shift to run, Space to jump. **Back to space** takes you home.
 - Your solar system saves itself in this browser automatically.
 
 ## What's in the folder
@@ -38,3 +40,4 @@ You need internet the first time, because the 3D engine (Three.js) loads from th
 - `js/textures.js`: paints every planet surface with math, so each one is unique.
 - `js/starfield.js`: the stars and the Milky Way in the background.
 - `js/ui.js`: the side panels.
+- `js/explore.js`: walking around on a planet (ground, sky, trees, rocks, moving).

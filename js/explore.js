@@ -1,0 +1,533 @@
+// Explore mode: stand on a planet and walk around it in first person.
+// The ground is a real round planet, built from the same math that paints it in space,
+// so the continents, colors and mountains you saw from above are the ones you walk on.
+import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createNoise3D, fbm, generateRingTexture, generateSurface, hexToRgb01, makeSurfaceSampler, mulberry32 } from './textures.js';
+import { createStarfield } from './starfield.js';
+import { starColor } from './sun.js';
+
+// Sky colors by planet type. Rocky and ice worlds have no air, so their sky stays black (like our Moon).
+const SKIES = {
+  earth: { zenith: [0.1, 0.3, 0.78], horizon: [0.62, 0.76, 0.95], strength: 1 },
+  ocean: { zenith: [0.08, 0.28, 0.75], horizon: [0.6, 0.78, 0.96], strength: 1 },
+  desert: { zenith: [0.42, 0.3, 0.22], horizon: [0.86, 0.66, 0.46], strength: 0.85 },
+  lava: { zenith: [0.1, 0.035, 0.02], horizon: [0.42, 0.15, 0.06], strength: 0.7 },
+  gas: { zenith: null, horizon: null, strength: 0.9 }, // tinted by the planet's own color
+};
+
+const FACTS = {
+  rocky: 'No air here, so the sky is black even in the daytime!',
+  ice: 'Frozen solid. No air, so the sky stays black and full of stars.',
+  lava: "That orange glow is melted rock. Smoke turns the sky red.",
+  desert: 'Dust in the air turns the sky a butterscotch color, like on Mars.',
+  earth: 'Walk far enough and the sun will set. Look for the stars at night!',
+  ocean: 'Almost all water. Swim around to find an island!',
+  gas: "Gas giants have no ground at all, so you're floating on the clouds!",
+};
+
+const HILLS = { rocky: 0.07, desert: 0.05, earth: 0.06, ocean: 0.05, ice: 0.05, lava: 0.06, gas: 0.006 };
+
+const EYE = 1.7;
+
+// Fine bumpy detail pattern for the ground, so it doesn't look smooth up close. Tiles seamlessly.
+function makeDetailTexture() {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(S, S);
+  const rnd = mulberry32(5150);
+  const layers = [4, 8, 16, 32, 64].map((k) => ({ k, g: Float32Array.from({ length: k * k }, rnd) }));
+  const sm = (t) => t * t * (3 - 2 * t);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      let v = 0, amp = 1, norm = 0;
+      for (const { k, g } of layers) {
+        const fx = (x / S) * k, fy = (y / S) * k;
+        const x0 = Math.floor(fx), y0 = Math.floor(fy);
+        const tx = sm(fx - x0), ty = sm(fy - y0);
+        const at = (i, j) => g[((j + k) % k) * k + ((i + k) % k)];
+        const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx;
+        const bot = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
+        v += (top + (bot - top) * ty) * amp;
+        norm += amp;
+        amp *= 0.6;
+      }
+      const i = (y * S + x) * 4;
+      const val = Math.max(0, Math.min(255, (v / norm - 0.5) * 2.2 * 255 + 128));
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = val;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.NoColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+let moonTex = null;
+function moonTextures() {
+  moonTex ??= [
+    generateSurface('rocky', '#9b958e', 11, 512).map,
+    generateSurface('rocky', '#a08a74', 22, 512).map,
+    generateSurface('ice', '#b9c4cc', 33, 512).map,
+  ];
+  return moonTex;
+}
+
+const skyVertex = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+varying vec3 vDir;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vDir = wp.xyz - cameraPosition;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+  #include <logdepthbuf_vertex>
+}`;
+const skyFragment = /* glsl */ `
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uUp;
+uniform float uStrength;
+uniform float uSunSize;
+varying vec3 vDir;
+#include <logdepthbuf_pars_fragment>
+void main() {
+  #include <logdepthbuf_fragment>
+  vec3 d = normalize(vDir);
+  float h = dot(d, uUp);
+  float sunH = dot(uSunDir, uUp);
+  float day = smoothstep(-0.2, 0.25, sunH);
+  float t = pow(clamp(h, 0.0, 1.0), 0.45);
+  vec3 sky = mix(uHorizon, uZenith, t) * day * uStrength;
+  float sd = max(dot(d, uSunDir), 0.0);
+  // Warm glow around the sun, strongest at sunrise and sunset.
+  float lowSun = 1.0 - smoothstep(0.0, 0.5, abs(sunH));
+  sky += uSunColor * pow(sd, 6.0) * uStrength * (0.25 + 0.5 * lowSun) * smoothstep(-0.3, 0.05, sunH);
+  // The sun itself (visible with or without air).
+  float disc = smoothstep(cos(uSunSize), cos(uSunSize * 0.8), sd);
+  sky += uSunColor * disc * 14.0;
+  sky += uSunColor * pow(sd, 400.0) * 2.0;
+  gl_FragColor = vec4(sky, 1.0);
+}`;
+
+export class Explorer {
+  constructor(renderer, pixelRatio) {
+    this.renderer = renderer;
+    this.pixelRatio = pixelRatio;
+    this.active = false;
+    this.camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 1e7);
+    this.detailTex = makeDetailTexture();
+    this.keys = new Set();
+    this.dragging = false;
+    this.onExit = null;
+    this.setupInput();
+  }
+
+  setupInput() {
+    const el = this.renderer.domElement;
+    el.addEventListener('mousedown', () => {
+      if (!this.active) return;
+      this.dragging = true;
+      // Lock the mouse so moving it looks around (Esc gives it back). If the browser refuses, dragging still works.
+      try { el.requestPointerLock?.()?.catch?.(() => {}); } catch { /* fine: drag to look instead */ }
+    });
+    addEventListener('mouseup', () => { this.dragging = false; });
+    addEventListener('mousemove', (e) => {
+      if (!this.active) return;
+      if (document.pointerLockElement === el || this.dragging) this.look(e.movementX, e.movementY);
+    });
+    // Touch: drag a finger to look around.
+    let lastTouch = null;
+    el.addEventListener('touchstart', (e) => { if (this.active) lastTouch = e.touches[0]; }, { passive: true });
+    el.addEventListener('touchmove', (e) => {
+      if (!this.active || !lastTouch) return;
+      const t = e.touches[0];
+      this.look(t.clientX - lastTouch.clientX, t.clientY - lastTouch.clientY);
+      lastTouch = t;
+    }, { passive: true });
+    addEventListener('keydown', (e) => {
+      if (!this.active) return;
+      this.keys.add(e.code);
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('blur', () => this.keys.clear());
+  }
+
+  look(dx, dy) {
+    this.fwd.applyAxisAngle(this.up, -dx * 0.0024);
+    this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - dy * 0.0024));
+  }
+
+  /** Land on a planet. `orbitRadius` is how far it is from the star (sets how big the star looks). */
+  enter(planet, sun, orbitRadius, cloudsTexture) {
+    this.planet = planet;
+    const type = planet.type;
+    const R = (this.R = Math.max(110, Math.min(450, 90 + planet.size * 55)));
+    const scene = (this.scene = new THREE.Scene());
+
+    // ----- Ground height and color, from the planet's own surface math -----
+    const sampler = makeSurfaceSampler(type, planet.color, planet.seed);
+    const detailNoise = createNoise3D(planet.seed + 77);
+    const amp = HILLS[type] * R;
+    const detailF = R * 0.08;
+    const o = {};
+    this.sample = (x, y, z) => {
+      sampler(x, y, z, o);
+      let e = o.elev;
+      if (type !== 'gas') e += fbm(detailNoise, x * detailF, y * detailF, z * detailF, 3) * 0.06;
+      o.radius = R + e * amp;
+      return o;
+    };
+    this.hasSea = type === 'earth' || type === 'ocean';
+
+    // ----- The round ground (a "cube-sphere": six squares puffed out into a ball) -----
+    const terrain = new THREE.Mesh(this.buildTerrain(R, 160), this.groundMaterial(type));
+    scene.add(terrain);
+
+    // ----- Water -----
+    if (this.hasSea) {
+      const waterColor = type === 'ocean'
+        ? new THREE.Color().setRGB(...hexToRgb01(planet.color).map((v) => v * 0.55), THREE.SRGBColorSpace)
+        : new THREE.Color(0x0e4766);
+      scene.add(new THREE.Mesh(
+        new THREE.SphereGeometry(R, 256, 128),
+        new THREE.MeshStandardMaterial({ color: waterColor, roughness: 0.12, metalness: 0, transparent: true, opacity: 0.85 }),
+      ));
+    }
+
+    // ----- Where you land, then rocks and trees (keeping a little clearing where you land) -----
+    const spawn = this.findSpawn(planet.seed);
+    this.addScenery(scene, type, planet, spawn);
+
+    // ----- Light: the star, plus soft light from the sky so night is never pitch black -----
+    const sColor = starColor(sun.temp);
+    this.up = spawn.clone();
+    this.fwd = new THREE.Vector3(0, 1, 0).cross(this.up);
+    if (this.fwd.lengthSq() < 1e-4) this.fwd.set(1, 0, 0);
+    this.fwd.normalize();
+    const right = new THREE.Vector3().crossVectors(this.fwd, this.up);
+    // Put the star partway up the sky, a little ahead and to the side, so you start in daylight.
+    this.sunDir = this.up.clone().multiplyScalar(0.55).addScaledVector(this.fwd, 0.7).addScaledVector(right, 0.45).normalize();
+
+    const sunLight = new THREE.DirectionalLight(sColor.clone().lerp(new THREE.Color(1, 1, 1), 0.4), 3.2);
+    sunLight.position.copy(this.sunDir).multiplyScalar(1000);
+    scene.add(sunLight);
+
+    const sky = SKIES[type];
+    let zenith, horizon;
+    if (sky && type === 'gas') {
+      const c = hexToRgb01(planet.color);
+      zenith = c.map((v) => v * 0.35);
+      horizon = c.map((v) => Math.min(1, v * 0.75 + 0.1));
+    } else if (sky) {
+      ({ zenith, horizon } = sky);
+    }
+    const strength = sky ? sky.strength : 0;
+    const tint = sColor.clone().lerp(new THREE.Color(1, 1, 1), 0.6);
+    this.zenith = new THREE.Color(...(zenith ?? [0, 0, 0])).multiply(tint);
+    this.horizon = new THREE.Color(...(horizon ?? [0, 0, 0])).multiply(tint);
+    this.skyStrength = strength;
+
+    this.hemi = new THREE.HemisphereLight(sky ? this.horizon.clone() : new THREE.Color(0.35, 0.38, 0.48), new THREE.Color(0.25, 0.2, 0.15), 1.5);
+    scene.add(this.hemi);
+
+    // ----- Sky dome, stars, the star in the sky -----
+    this.stars = createStarfield(this.pixelRatio, false);
+    scene.add(this.stars);
+    const sunAngle = Math.max(0.012, Math.min(0.11, Math.atan(sun.size / Math.max(orbitRadius, 1)) * 1.5));
+    this.skyUniforms = {
+      uZenith: { value: this.zenith }, uHorizon: { value: this.horizon },
+      uSunDir: { value: this.sunDir }, uSunColor: { value: sColor },
+      uUp: { value: this.up.clone() }, uStrength: { value: strength }, uSunSize: { value: sunAngle },
+    };
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(2500, 64, 32), new THREE.ShaderMaterial({
+      uniforms: this.skyUniforms, vertexShader: skyVertex, fragmentShader: skyFragment,
+      side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    }));
+    scene.add(this.sky);
+    if (strength > 0) scene.fog = new THREE.FogExp2(this.horizon.clone(), (0.7 / R) * strength * (type === 'gas' ? 0.45 : 1));
+
+    // ----- Clouds overhead -----
+    this.cloudMat = null;
+    if (this.hasSea) {
+      const tex = cloudsTexture ?? generateSurface(type, planet.color, planet.seed, 1024).clouds;
+      this.cloudMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+      scene.add(new THREE.Mesh(new THREE.SphereGeometry(R * 1.08, 128, 64), this.cloudMat));
+    }
+
+    // ----- The planet's rings and moons, up in the sky -----
+    const tilt = new THREE.Group();
+    tilt.rotation.z = THREE.MathUtils.degToRad(planet.tilt);
+    scene.add(tilt);
+    if (planet.rings) {
+      const inner = R * 1.6, outer = R * 2.9;
+      const geo = new THREE.RingGeometry(inner, outer, 256, 1);
+      const pos = geo.attributes.position, uv = geo.attributes.uv, v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); uv.setXY(i, (v.length() - inner) / (outer - inner), 0.5); }
+      const tex = generateRingTexture(planet.ringColor, planet.seed);
+      const ring = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+        map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.3,
+        transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 0.85, fog: false,
+      }));
+      ring.rotation.x = -Math.PI / 2;
+      tilt.add(ring);
+    }
+    this.moonGroup = new THREE.Group();
+    tilt.add(this.moonGroup);
+    const rnd = mulberry32(planet.seed + 404);
+    const mt = planet.moons > 0 ? moonTextures() : [];
+    for (let i = 0; i < planet.moons; i++) {
+      const dist = R * (5 + i * 2.5);
+      const size = R * (0.3 + rnd() * 0.35);
+      const a = rnd() * Math.PI * 2;
+      const m = new THREE.Mesh(new THREE.SphereGeometry(size, 64, 32), new THREE.MeshStandardMaterial({ map: mt[i % 3], roughness: 1, fog: false }));
+      m.position.set(Math.cos(a) * dist, (rnd() - 0.5) * dist * 0.15, Math.sin(a) * dist);
+      this.moonGroup.add(m);
+    }
+
+    // ----- Player -----
+    this.dir = spawn.clone();
+    this.r = this.sample(spawn.x, spawn.y, spawn.z).radius + 2;
+    this.vr = 0;
+    this.pitch = 0.05;
+    this.grounded = false;
+    this.swimming = false;
+    this.camera.aspect = innerWidth / innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.keys.clear();
+    this.active = true;
+    this.update(0);
+    return FACTS[type];
+  }
+
+  buildTerrain(R, N) {
+    const faces = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    const verts = 6 * (N + 1) * (N + 1);
+    const pos = new Float32Array(verts * 3), col = new Float32Array(verts * 3), glow = new Float32Array(verts * 3);
+    const idx = [];
+    const lin = (c) => Math.pow(c, 2.2); // sRGB → linear
+    let k = 0;
+    for (const n of faces) {
+      const u = [n[1], n[2], n[0]];
+      const v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+      const base = k;
+      for (let j = 0; j <= N; j++) {
+        for (let i = 0; i <= N; i++) {
+          const a = (i / N) * 2 - 1, b = (j / N) * 2 - 1;
+          const x = n[0] + u[0] * a + v[0] * b, y = n[1] + u[1] * a + v[1] * b, z = n[2] + u[2] * a + v[2] * b;
+          // Spread points evenly over the ball (avoids squashed squares near cube corners).
+          const x2 = x * x, y2 = y * y, z2 = z * z;
+          let sx = x * Math.sqrt(1 - y2 / 2 - z2 / 2 + (y2 * z2) / 3);
+          let sy = y * Math.sqrt(1 - z2 / 2 - x2 / 2 + (z2 * x2) / 3);
+          let sz = z * Math.sqrt(1 - x2 / 2 - y2 / 2 + (x2 * y2) / 3);
+          const l = Math.hypot(sx, sy, sz); sx /= l; sy /= l; sz /= l;
+          const s = this.sample(sx, sy, sz);
+          pos[k * 3] = sx * s.radius; pos[k * 3 + 1] = sy * s.radius; pos[k * 3 + 2] = sz * s.radius;
+          col[k * 3] = lin(s.r); col[k * 3 + 1] = lin(s.g); col[k * 3 + 2] = lin(s.b);
+          glow[k * 3] = lin(s.er); glow[k * 3 + 1] = lin(s.eg); glow[k * 3 + 2] = lin(s.eb);
+          k++;
+        }
+      }
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          const a = base + j * (N + 1) + i;
+          idx.push(a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1);
+        }
+      }
+    }
+    let geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('glow', new THREE.BufferAttribute(glow, 3));
+    geo.setIndex(idx);
+    geo = mergeVertices(geo, 1e-3); // join the six squares' edges so there are no seams
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  groundMaterial(type) {
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: type === 'ice' ? 0.45 : 0.95,
+      metalness: 0,
+    });
+    const detail = this.detailTex;
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uDetail = { value: detail };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 glow;\nvarying vec3 vGlow;\nvarying vec3 vWPos;\nvarying vec3 vWNrm;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNrm = normalize(mat3(modelMatrix) * objectNormal);');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+uniform sampler2D uDetail;
+varying vec3 vGlow;
+varying vec3 vWPos;
+varying vec3 vWNrm;
+float tri(vec3 p, vec3 w) { return texture2D(uDetail, p.yz).r * w.x + texture2D(uDetail, p.xz).r * w.y + texture2D(uDetail, p.xy).r * w.z; }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+vec3 bw = pow(abs(normalize(vWNrm)), vec3(4.0)); bw /= (bw.x + bw.y + bw.z);
+diffuseColor.rgb *= (0.72 + 0.56 * tri(vWPos * 0.35, bw)) * (0.8 + 0.4 * tri(vWPos * 0.035, bw));`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vGlow * 2.5;');
+    };
+    return mat;
+  }
+
+  addScenery(scene, type, planet, spawn) {
+    const clearing = Math.cos(9 / this.R); // nothing within ~9 steps of where you land
+    if (type === 'gas') return;
+    const rnd = mulberry32(planet.seed + 5);
+    const up = new THREE.Vector3(0, 1, 0);
+    const d = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    const randomDir = () => {
+      const u = rnd() * 2 - 1, t = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u);
+      return d.set(r * Math.cos(t), u, r * Math.sin(t));
+    };
+    const place = (mesh, i, dir, radius, scale, spin) => {
+      q.setFromUnitVectors(up, dir);
+      q.multiply(new THREE.Quaternion().setFromAxisAngle(up, spin));
+      mesh.setMatrixAt(i, m.compose(p.copy(dir).multiplyScalar(radius), q, s.setScalar(scale)));
+    };
+
+    // Rocks (or ice chunks), colored like the ground they sit on.
+    const ROCKS = 2600;
+    const rockGeo = new THREE.IcosahedronGeometry(1, 0);
+    rockGeo.scale(1, 0.7, 1.2);
+    const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ flatShading: true, roughness: type === 'ice' ? 0.4 : 0.95 }), ROCKS);
+    const c = new THREE.Color();
+    let n = 0;
+    for (let i = 0; i < ROCKS * 2 && n < ROCKS; i++) {
+      const dir = randomDir();
+      const smp = this.sample(dir.x, dir.y, dir.z);
+      if (this.hasSea && smp.radius < this.R + 0.3) continue;
+      if (dir.dot(spawn) > clearing) continue;
+      const size = 0.25 + Math.pow(rnd(), 4) * 3.5;
+      place(rocks, n, dir, smp.radius - size * 0.25, size, rnd() * 6.28);
+      const k = 0.55 + rnd() * 0.25;
+      rocks.setColorAt(n, c.setRGB(smp.r * k, smp.g * k, smp.b * k, THREE.SRGBColorSpace));
+      n++;
+    }
+    rocks.count = n;
+    scene.add(rocks);
+
+    // Trees on worlds with land and air: a trunk and a pointy crown, tinted from the land color.
+    if (!this.hasSea) return;
+    const TREES = 7000;
+    const trunkGeo = new THREE.CylinderGeometry(0.12, 0.22, 1.8, 6).translate(0, 0.9, 0);
+    const crownGeo = new THREE.ConeGeometry(1.1, 3.6, 7).translate(0, 3.4, 0);
+    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x6b4a32, roughness: 1 }), TREES);
+    const crowns = new THREE.InstancedMesh(crownGeo, new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }), TREES);
+    n = 0;
+    for (let i = 0; i < TREES * 4 && n < TREES; i++) {
+      const dir = randomDir();
+      const smp = this.sample(dir.x, dir.y, dir.z);
+      if (!smp.land || smp.radius < this.R + 0.4) continue;
+      if (dir.dot(spawn) > clearing) continue;
+      const size = 0.7 + rnd() * 1.1;
+      const spin = rnd() * 6.28;
+      place(trunks, n, dir, smp.radius - 0.2, size, spin);
+      place(crowns, n, dir, smp.radius - 0.2, size, spin);
+      const k = 0.7 + rnd() * 0.3;
+      crowns.setColorAt(n, c.setRGB(smp.r * k, smp.g * k * 1.1, smp.b * k, THREE.SRGBColorSpace));
+      n++;
+    }
+    trunks.count = crowns.count = n;
+    scene.add(trunks, crowns);
+  }
+
+  findSpawn(seed) {
+    const rnd = mulberry32(seed + 9);
+    const d = new THREE.Vector3();
+    let fallback = null;
+    for (let i = 0; i < 600; i++) {
+      const u = rnd() * 1.4 - 0.7, t = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u); // avoid the poles
+      d.set(r * Math.cos(t), u, r * Math.sin(t));
+      const s = this.sample(d.x, d.y, d.z);
+      fallback ??= d.clone();
+      if (!this.hasSea) return d.clone();
+      if (s.land && s.radius > this.R + 0.5) return d.clone();
+    }
+    return fallback;
+  }
+
+  update(dt) {
+    const k = this.keys;
+    const gas = this.planet.type === 'gas';
+
+    // Keep "forward" flat along the ground as you walk around the ball.
+    this.up.copy(this.dir);
+    this.fwd.addScaledVector(this.up, -this.fwd.dot(this.up)).normalize();
+    const right = new THREE.Vector3().crossVectors(this.fwd, this.up).normalize();
+
+    const ahead = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
+    const side = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+    if (ahead || side) {
+      const run = k.has('ShiftLeft') || k.has('ShiftRight');
+      const speed = (run ? 18 : 7) * (this.swimming ? 0.55 : 1);
+      const move = this.fwd.clone().multiplyScalar(ahead).addScaledVector(right, side).normalize().multiplyScalar(speed * dt);
+      const newDir = this.dir.clone().multiplyScalar(this.r).add(move).normalize();
+      const turn = new THREE.Quaternion().setFromUnitVectors(this.dir, newDir);
+      this.fwd.applyQuaternion(turn);
+      this.dir.copy(newDir);
+      this.up.copy(newDir);
+    }
+
+    // Gravity, jumping, and standing on the ground (or swimming at the surface).
+    const ground = this.sample(this.dir.x, this.dir.y, this.dir.z).radius;
+    this.swimming = this.hasSea && ground < this.R - 0.6;
+    const floor = this.swimming ? this.R - 1.1 : ground;
+    const gravity = gas ? 4 : 16;
+    if (k.has('Space') && (this.grounded || this.swimming)) this.vr = gas ? 9 : 7;
+    this.vr -= gravity * dt;
+    this.r += this.vr * dt;
+    if (this.grounded && this.vr <= 0 && this.r - floor < 0.8) this.r = floor; // stick to the ground going downhill
+    this.grounded = this.r <= floor;
+    if (this.grounded) { this.r = floor; this.vr = Math.max(0, this.vr); }
+
+    // Camera at eye height, looking where you face.
+    const eye = this.dir.clone().multiplyScalar(this.r + EYE);
+    this.camera.position.copy(eye);
+    this.camera.up.copy(this.up);
+    const look = this.fwd.clone().multiplyScalar(Math.cos(this.pitch)).addScaledVector(this.up, Math.sin(this.pitch));
+    this.camera.lookAt(eye.add(look));
+
+    // Sky brightness depends on where the star is from where you stand (sunset when you walk far!).
+    const day = THREE.MathUtils.smoothstep(this.sunDir.dot(this.up), -0.2, 0.25);
+    this.skyUniforms.uUp.value.copy(this.up);
+    this.sky.position.copy(this.camera.position);
+    this.stars.position.copy(this.camera.position);
+    const starFade = 1 - day * Math.min(1, this.skyStrength) * 0.95;
+    for (const s of this.stars.children) if (s.material) s.material.opacity = starFade;
+    if (this.scene.fog) this.scene.fog.color.copy(this.horizon).multiplyScalar(0.08 + 0.92 * day * this.skyStrength);
+    if (this.cloudMat) this.cloudMat.color.setScalar(0.15 + 0.85 * day);
+    this.moonGroup.rotation.y += dt * 0.01;
+  }
+
+  resize() {
+    this.camera.aspect = innerWidth / innerHeight;
+    this.camera.updateProjectionMatrix();
+  }
+
+  exit() {
+    this.active = false;
+    this.keys.clear();
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.scene.traverse((o) => {
+      o.geometry?.dispose();
+      const mats = [].concat(o.material ?? []);
+      for (const m of mats) {
+        if (m.map && !moonTex?.includes(m.map) && m !== this.cloudMat) m.map.dispose();
+        m.dispose();
+      }
+    });
+    this.scene = null;
+    this.onExit?.();
+  }
+}

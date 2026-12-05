@@ -11,6 +11,7 @@ import { SunView } from './sun.js';
 import { PlanetView } from './planet.js';
 import { loadSystem, newPlanet, saveSoon, starterSystem } from './state.js';
 import { setupUI } from './ui.js';
+import { Explorer } from './explore.js';
 
 // ---------- Renderer, camera, effects ----------
 const pixelRatio = Math.min(window.devicePixelRatio, 2);
@@ -36,7 +37,8 @@ const target = new THREE.WebGLRenderTarget(innerWidth * pixelRatio, innerHeight 
   samples: 4,
 });
 const composer = new EffectComposer(renderer, target);
-composer.addPass(new RenderPass(scene, camera));
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
 // Bloom makes very bright things (the star, lava) glow like they would through a camera lens.
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.5, 0.92);
 composer.addPass(bloom);
@@ -56,6 +58,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   composer.setSize(innerWidth, innerHeight);
   labelRenderer.setSize(innerWidth, innerHeight);
+  explorer.resize();
 });
 
 // ---------- The solar system ----------
@@ -198,6 +201,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
 let paused = false;
 let speed = 1;
 addEventListener('keydown', (e) => {
+  if (explorer.active) return; // in explore mode Space means jump
   if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'BUTTON'].includes(document.activeElement?.tagName)) {
     e.preventDefault();
     document.getElementById('pauseBtn').click();
@@ -249,7 +253,43 @@ const ui = setupUI(system, {
   togglePause: () => (paused = !paused),
   setSpeed: (s) => { speed = s; },
   viewWhole: () => viewWhole(),
+  explore: (id) => explore(id),
 });
+
+// ---------- Explore mode (walk on a planet) ----------
+const explorer = new Explorer(renderer, pixelRatio);
+const fade = document.getElementById('fade');
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function explore(id) {
+  const p = system.planets.find((x) => x.id === id);
+  const v = planetViews.get(id);
+  if (!p || !v || explorer.active) return;
+  // A quick fade in the planet's own color (never a black screen) while the ground is built.
+  fade.style.background = `radial-gradient(circle, ${p.color}, #0b0f18 140%)`;
+  document.getElementById('fadeText').textContent = `Landing on ${p.name}…`;
+  fade.classList.add('on');
+  await wait(350);
+  await nextFrame();
+  const fact = explorer.enter(p, system.sun, v.radius, v.textures?.clouds);
+  document.getElementById('exploreName').textContent = p.name;
+  document.getElementById('exploreFact').textContent = fact;
+  renderPass.scene = explorer.scene;
+  renderPass.camera = explorer.camera;
+  document.body.classList.add('exploring');
+  document.getElementById('exploreHud').hidden = false;
+  await nextFrame();
+  fade.classList.remove('on');
+}
+
+explorer.onExit = () => {
+  renderPass.scene = scene;
+  renderPass.camera = camera;
+  document.body.classList.remove('exploring');
+  document.getElementById('exploreHud').hidden = true;
+};
+document.getElementById('backToSpace').addEventListener('click', () => explorer.exit());
 
 // ---------- Game loop ----------
 const clock = new THREE.Clock();
@@ -280,6 +320,11 @@ function animate() {
   requestAnimationFrame(animate);
   updateViewOffset();
   const dt = Math.min(clock.getDelta(), 0.05);
+  if (explorer.active) {
+    explorer.update(dt);
+    composer.render();
+    return;
+  }
   const simDt = paused ? 0 : dt * speed;
 
   sunView.update(dt * 0.6 + simDt * 0.4);
@@ -299,4 +344,4 @@ viewWhole();
 animate();
 
 // Handy for testing in the browser console.
-window.__game = { system, planetViews, camera, controls, select };
+window.__game = { system, planetViews, camera, controls, select, explore, explorer };

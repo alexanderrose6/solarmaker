@@ -89,6 +89,14 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
+// Star color from temperature. Real star colors are very pale; push them away from white
+// so a "yellow star" reads as yellow on screen.
+export function starColor(temp) {
+  const [r, g, b] = kelvinToRgb(temp);
+  const vivid = (v) => Math.max(0.22, 1 - (1 - v / 255) * 2.2);
+  return new THREE.Color().setRGB(vivid(r), vivid(g), vivid(b), THREE.SRGBColorSpace);
+}
+
 export class SunView {
   constructor(scene) {
     this.group = new THREE.Group();
@@ -124,10 +132,7 @@ export class SunView {
 
   apply(sun) {
     this.mesh.scale.setScalar(sun.size);
-    const [r, g, b] = kelvinToRgb(sun.temp);
-    // Real star colors are very pale; push them away from white so a "yellow star" reads as yellow on screen.
-    const vivid = (v) => Math.max(0.22, 1 - (1 - v / 255) * 2.2);
-    const color = new THREE.Color().setRGB(vivid(r), vivid(g), vivid(b), THREE.SRGBColorSpace);
+    const color = starColor(sun.temp);
     this.uniforms.uColor.value.copy(color);
     this.glow.material.color.copy(color);
     this.corona.material.color.copy(color);

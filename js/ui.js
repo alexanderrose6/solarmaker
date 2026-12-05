@@ -167,9 +167,13 @@ export function setupUI(system, api) {
     const del = el('button', { className: 'danger', textContent: 'Delete' });
     del.addEventListener('click', () => { if (confirm(`Delete ${p.name}? This can't be undone.`)) api.deletePlanet(p.id); });
 
+    const explore = el('button', { className: 'primary explore', textContent: 'Explore planet' });
+    explore.addEventListener('click', () => api.explore(p.id));
+
     return [
       el('h3', { textContent: p.name }),
       el('p', { className: 'lead', textContent: info.hint }),
+      explore,
       field('Name', nameRow(p.name, (v) => { p.name = v; changed(); editorTitle().textContent = v; })),
       field('Surface', types),
       field(info.colorLabel, color),

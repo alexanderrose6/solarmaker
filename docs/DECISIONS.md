@@ -5,11 +5,11 @@ Decisions here are binding for future work unless Alex or Theo say otherwise. Ma
 ## The plan (built in playable steps)
 
 1. **Sun and planets orbiting.** Design and name your own star and planets, watch them orbit. **Done 2026-12-05.**
-2. **Visit a planet.** Click a planet, fly down to it, walk around on the round planet in 3D.
+2. **Visit a planet.** Click a planet, fly down to it, walk around on the round planet in 3D. **Done 2026-12-05** (Explore planet button).
 3. **Creature designer.** Build creatures (body, legs, eyes, colors, wings or tail, name) that wander the planet.
 4. **Save and share.** Keep systems safe and send them to friends.
 
-Still to ask Theo: the game's name (it's "Solar System Maker" for now), and how to travel between planets in Step 2 (click to zoom, or fly a spaceship).
+Still to ask Theo: the game's name (it's "Solar System Maker" for now). Travel is decided: Theo chose an **Explore planet** button (no spaceship for now).
 
 ## Decision log
 
@@ -31,3 +31,14 @@ Still to ask Theo: the game's name (it's "Solar System Maker" for now), and how 
 - **No upper limits** (Theo's request): any number of planets and moons, any size, distance, tilt and star size/temperature. Each slider covers the usual range and has a number box where you can type any number; only a bottom limit stays (no negative sizes). The camera and depth buffer (`logarithmicDepthBuffer`) handle huge ranges; custom shaders must include the `logdepthbuf` chunks. Very large numbers (hundreds of planets or moons) can make the game slow: that's the trade-off.
 - **No loading screen.** The game appears immediately and planets get their detailed surfaces a moment later. A full black "Building your universe…" cover was removed because it looked broken.
 - **Flying to a planet frames the planet and its rings**, not all its moons (with many moons the planet became a dot).
+
+#### Step 2: exploring a planet
+
+- **How you visit:** the planet's settings panel has an **Explore planet** button (Theo's design). It puts you on the ground in first person. **Back to space** returns to the solar system, where time was paused while you were away.
+- **The ground uses the same math as the planet seen from space** (`makeSurfaceSampler` in `js/textures.js`), so continents, colors and mountains match. Any change to how planets look should go in the sampler so both views stay in sync.
+- **The planet is really round:** a "cube-sphere" ball you can walk all the way around. Its walking size is 110–450 units across, set from the planet's size (real scale would take hours to cross). Hills, rocks and trees are sized for a person 1.7 units tall.
+- **Controls:** click and move the mouse to look (Esc frees the mouse; dragging also works), W A S D or the arrow keys to walk, Shift to run, Space to jump. Touch can look around but can't walk yet.
+- **The sky follows real physics, made readable:** Earth-like and ocean worlds have a blue sky with clouds, deserts are butterscotch, lava worlds have red smoke, gas giants are hazy in their own color, and rocky and ice worlds have no air, so their sky is black with stars. The star sits where it is from your spot, so walking far brings sunset and night. Night always keeps soft sky light, so the ground never goes fully black. A planet's moons and rings appear in its sky.
+- **Gas giants have no ground** (true in real life): you float on the cloud tops with low gravity. Water worlds let you swim at the surface.
+- **Landing:** fade in the planet's own color with "Landing on …" (never a black screen). You land on dry land when there is some, with a small clearing around you.
+- **One-of-a-kind fun facts** for each planet type show at the top while exploring, so it teaches something true.

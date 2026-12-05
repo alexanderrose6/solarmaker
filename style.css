@@ -41,6 +41,32 @@ html, body {
 .label:hover { color: #fff; background: rgba(0, 0, 0, 0.6); }
 .label.selected { color: var(--accent-text); background: var(--accent); }
 .hide-names .label { display: none; }
+.exploring .labels, .exploring #sidebar, .exploring #editor, .exploring #timebar, .exploring #title { display: none; }
+
+#exploreHud .explore-top {
+  top: 16px; left: 16px; display: flex; align-items: center; gap: 14px;
+  padding: 10px 16px 10px 10px; max-width: calc(100vw - 32px);
+}
+#exploreName { font-weight: 600; font-size: 16px; }
+#exploreFact { font-size: 12px; color: var(--muted); margin-top: 2px; }
+#exploreHud .explore-help {
+  bottom: 16px; left: 50%; transform: translateX(-50%);
+  padding: 9px 16px; font-size: 12px; color: var(--muted); text-align: center;
+  width: max-content; max-width: calc(100vw - 32px);
+}
+#exploreHud .explore-help b { color: var(--text); font-weight: 600; }
+.crosshair {
+  position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+  border-radius: 50%; background: rgba(255, 255, 255, 0.7); box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+#fade {
+  position: fixed; inset: 0; display: grid; place-items: center;
+  opacity: 0; pointer-events: none; transition: opacity 0.35s ease;
+  color: #fff; font-size: 18px; font-weight: 600; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+}
+#fade.on { opacity: 1; pointer-events: auto; }
+button.explore { width: 100%; padding: 11px; font-size: 15px; margin-bottom: 16px; }
 
 .panel {
   position: fixed;
