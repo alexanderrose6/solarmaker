@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { generateRingTexture, generateSurface, hexToRgb01, mulberry32 } from './textures.js';
-import { hasClouds } from './state.js';
+import { hasClouds, surfaceExtra } from './state.js';
 
 const sphereGeo = new THREE.SphereGeometry(1, 128, 64);
 const moonGeo = new THREE.SphereGeometry(1, 48, 24);
@@ -98,7 +98,7 @@ export class PlanetView {
     const sizeChanged = force || d.size !== L.size;
     const typeChanged = force || d.type !== L.type;
     const ringsChanged = force || d.rings !== L.rings || d.ringColor !== L.ringColor || d.seed !== L.seed;
-    const recipe = JSON.stringify(d.custom ?? null);
+    const recipe = JSON.stringify(surfaceExtra(d));
     const recipeChanged = recipe !== this.lastRecipe;
     this.lastRecipe = recipe;
 
@@ -124,7 +124,7 @@ export class PlanetView {
 
   regenTextures() {
     const d = this.data;
-    const tex = generateSurface(d.type, d.color, d.seed, 1024, d.type === 'custom' ? d.custom : null);
+    const tex = generateSurface(d.type, d.color, d.seed, 1024, surfaceExtra(d));
     this.disposeTextures();
     this.textures = tex;
     const m = this.material;

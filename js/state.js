@@ -1,4 +1,5 @@
 // The game's data: one solar system, saved in the browser so it's still there next time.
+import { THEMES, defaultTheme, themeTraits } from './themes.js';
 
 const STORAGE_KEY = 'solarSystemMaker.v1';
 
@@ -11,6 +12,7 @@ export const PLANET_TYPES = [
   { id: 'ice', label: 'Ice', color: '#a9c7dc', colorLabel: 'Ice color', hint: 'Frozen solid and full of cracks', atmosphere: 0, atmoColor: '#a8c8f0' },
   { id: 'lava', label: 'Lava', color: '#ff6a1a', colorLabel: 'Lava glow', hint: 'Glowing rivers of melted rock', atmosphere: 0.7, atmoColor: '#b04a26' },
   { id: 'gas', label: 'Gas giant', color: '#c9a57a', colorLabel: 'Cloud color', hint: 'Huge, stormy and striped, like Jupiter', atmosphere: 1, atmoColor: '#d8c09a' },
+  { id: 'theme', label: 'Food, games & more', color: '#ff9f43', colorLabel: '', hint: 'Food, game styles, fun looks, your own brand, or type any word', atmosphere: 1, atmoColor: '#5c9cf5' },
   { id: 'custom', label: 'Mix your own', color: '#7d7f5a', colorLabel: 'Land color', hint: 'Your own recipe: add or remove water, mountains, ice, lava and more', atmosphere: 1, atmoColor: '#5c9cf5' },
 ];
 
@@ -48,7 +50,10 @@ export function recipeFrom(p) {
 }
 
 export const hasClouds = (p) => p.type === 'earth' || p.type === 'ocean' || (p.type === 'custom' && (p.custom?.clouds ?? 0) > 0);
-export const hasSea = (p) => p.type === 'earth' || p.type === 'ocean' || (p.type === 'custom' && (p.custom?.water ?? 0) > 0);
+export const hasSea = (p) => p.type === 'earth' || p.type === 'ocean' || (p.type === 'custom' && (p.custom?.water ?? 0) > 0) || (p.type === 'theme' && !!themeTraits(p.theme).sea);
+
+// Extra settings the surface painter needs: the recipe or the theme.
+export const surfaceExtra = (p) => (p.type === 'custom' ? p.custom : p.type === 'theme' ? p.theme : null);
 export const isGassy = (p) => p.type === 'gas' || (p.type === 'custom' && (p.custom?.bands ?? 0) > 0.8);
 
 export const typeInfo = (id) => PLANET_TYPES.find((t) => t.id === id) ?? PLANET_TYPES[0];
@@ -107,6 +112,10 @@ export function withDefaults(p) {
   const t = typeInfo(p.type);
   if (typeof p.atmosphere !== 'number') p.atmosphere = t.atmosphere;
   if (typeof p.atmoColor !== 'string') p.atmoColor = t.atmoColor;
+  if (p.type === 'theme' && !p.theme) {
+    const labels = Object.values(THEMES).map((t) => t.label);
+    p.theme = defaultTheme(labels[Math.floor(Math.random() * labels.length)]);
+  }
   if (p.type === 'custom' && !p.custom) {
     // A surprise recipe: a random pinch of everything.
     const c = recipeFrom({ ...p, type: 'rocky' }).custom;

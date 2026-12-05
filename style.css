@@ -241,3 +241,5 @@ input.num:focus { outline: none; border-color: var(--accent); }
   #editor { width: 250px; }
   .speed input { width: 80px; }
 }
+.theme-result { color: var(--accent); font-weight: 600; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recipe > .field > input[type='text'] { width: 100%; }

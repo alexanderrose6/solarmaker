@@ -58,3 +58,11 @@ Still to ask Theo: the game's name (it's "Solar System Maker" for now). Travel i
 - **Start over** asks: "Just a star" (empty system) or "Example planets" (the starter system). It suggests saving to a file first.
 - **Save to file / Open file** (bottom of the left panel, always visible): the whole solar system as a `.json` file. This is how to keep a system forever or move it to another browser or computer. Each browser (and each web address, like `127.0.0.1` vs `localhost`) keeps its own separate autosave.
 - **Theo's system as of 2026-12-05 is kept in the repo** at `saves/theos-solar-system.json` (13 planets). Load it with "Open file".
+
+#### Food, games & more (theme planets)
+
+- **"Food, games & more" surface type** (Theo's idea): a planet made of a *thing* instead of rock. Its settings live in `p.theme` (`text`, `mode`, brand `name`, `c1`/`c2`, `logo`). All theme logic is in `js/themes.js`; add new themes to `THEMES` there (label, group, match words, and walking traits: hills, sea, terraces, props, glow).
+- **Type anything:** the typed text is matched to a theme (an exact name first, then any of its words, e.g. "minecraft" → Blocky world). Anything unknown becomes a **word planet**: the word is written around the equator in two colors picked from the word itself (the same word always gets the same colors), with a logo pattern. Quick-pick buttons cover Food (8), Games (4) and Fun (4).
+- **My own brand:** your own name, two colors and a simple logo (star, heart, bolt, circle, diamond) painted on the planet.
+- **No real logos, characters or copies of a specific game's look.** Typing a movie or game name makes a word planet or a generic style (blocks, pixels, neon); the game never draws someone else's artwork. This keeps it safe to share.
+- **Theme planets are still real planets:** air, rings, moons and size work the same, and you can explore them (candy and other foods are smooth hills, Blocky/Retro have stepped terraces and blocks, Neon and Galaxy glow in the dark).

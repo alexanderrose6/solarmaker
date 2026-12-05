@@ -1,6 +1,7 @@
 // Procedural textures: every planet surface is painted by math (noise), so each one is unique
 // and nothing needs to be downloaded. The same seed always paints the same planet.
 import * as THREE from 'three';
+import { decorateTheme, makeThemeSampler, themeTraits } from './themes.js';
 
 export function mulberry32(a) {
   return function () {
@@ -122,6 +123,7 @@ function toTexture(c, srgb) {
  */
 export function makeSurfaceSampler(type, hex, seed, custom) {
   if (type === 'custom') return makeCustomSampler(hex, seed, custom ?? {});
+  if (type === 'theme') return makeThemeSampler(hex, seed, custom ?? {});
   const n = createNoise3D(seed);
   const n2 = createNoise3D(seed + 1013);
   const rnd = mulberry32(seed + 7);
@@ -269,7 +271,7 @@ export function generateSurface(type, hex, seed, width = 1024, custom = null) {
   const W = width, H = width / 2;
   const sample = makeSurfaceSampler(type, hex, seed, custom);
   const hasClouds = type === 'earth' || type === 'ocean' || (type === 'custom' && (custom?.clouds ?? 0) > 0);
-  const hasGlow = type === 'lava' || (type === 'custom' && (custom?.lava ?? 0) > 0);
+  const hasGlow = type === 'lava' || (type === 'custom' && (custom?.lava ?? 0) > 0) || (type === 'theme' && !!themeTraits(custom).glow);
 
   const mapC = canvas(W, H), bumpC = canvas(W, H), roughC = canvas(W, H);
   const mapI = mapC.getContext('2d').createImageData(W, H);
@@ -306,6 +308,7 @@ export function generateSurface(type, hex, seed, width = 1024, custom = null) {
   }
 
   mapC.getContext('2d').putImageData(mapI, 0, 0);
+  if (type === 'theme') decorateTheme(mapC.getContext('2d'), W, H, custom ?? {});
   bumpC.getContext('2d').putImageData(bumpI, 0, 0);
   roughC.getContext('2d').putImageData(roughI, 0, 0);
   const out = {

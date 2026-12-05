@@ -1,4 +1,5 @@
 // The panels: the list of your star and planets on the left, and the editor on the right.
+import { LOGOS, defaultTheme, resolveTheme, themeGroups, themeLabel, wordColors } from './themes.js';
 import { INGREDIENTS, PLANET_TYPES, STAR_PRESETS, isValidSystem, kelvinHex, randomName, randomSeed, recipeFrom, starKind, typeInfo } from './state.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -143,7 +144,7 @@ export function setupUI(system, api) {
     list.replaceChildren(...system.planets.map((p) => {
       const b = el('button', { className: 'item' }, [
         el('span', { className: 'dot', style: `background:${p.color}` }),
-        el('span', {}, [el('div', { className: 'name', textContent: p.name }), el('div', { className: 'kind', textContent: typeInfo(p.type).label + (p.rings ? ' · rings' : '') + (p.moons ? ` · ${p.moons} moon${p.moons > 1 ? 's' : ''}` : '') })]),
+        el('span', {}, [el('div', { className: 'name', textContent: p.name }), el('div', { className: 'kind', textContent: (p.type === 'theme' ? themeLabel(p.theme) : typeInfo(p.type).label) + (p.rings ? ' · rings' : '') + (p.moons ? ` · ${p.moons} moon${p.moons > 1 ? 's' : ''}` : '') })]),
       ]);
       b.classList.toggle('selected', selected?.kind === 'planet' && selected.id === p.id);
       b.addEventListener('click', () => api.select({ kind: 'planet', id: p.id }));
@@ -199,6 +200,8 @@ export function setupUI(system, api) {
           // Start the recipe from whatever the planet is now, so you can add or remove things from it.
           const { color, custom } = recipeFrom(p);
           p.type = 'custom'; p.color = color; p.custom = custom;
+        } else if (t.id === 'theme') {
+          p.type = 'theme'; p.color = t.color; p.theme ??= defaultTheme('Pizza');
         } else {
           p.type = t.id; p.color = t.color; p.atmosphere = t.atmosphere; p.atmoColor = t.atmoColor;
         }
@@ -270,6 +273,71 @@ export function setupUI(system, api) {
       ]);
     }
 
+    // "Food, games & more": type anything, or tap a quick pick.
+    let themeBox = null;
+    if (p.type === 'theme') {
+      p.theme ??= defaultTheme('Pizza');
+      const t = p.theme;
+      const result = el('span', { className: 'theme-result' });
+      const text = el('input', { type: 'text', value: t.mode === 'brand' ? '' : t.text, maxLength: 40, spellcheck: false, placeholder: 'Type anything…' });
+
+      const c1 = el('input', { type: 'color', value: t.c1 });
+      const c2 = el('input', { type: 'color', value: t.c2 });
+      const brandName = el('input', { type: 'text', value: t.name, maxLength: 24, spellcheck: false });
+      const logos = el('div', { className: 'chips' });
+      const brandFields = el('div', {}, [
+        field('Name on the planet', brandName),
+        field('Color 1', c1),
+        field('Color 2', c2),
+        field('Logo', logos),
+      ]);
+      const quick = el('div', {});
+      const refresh = () => {
+        const id = resolveTheme(t);
+        result.textContent = '→ ' + themeLabel(t);
+        brandFields.hidden = !(id === 'brand' || id === 'word');
+        brandName.closest('.field').hidden = id === 'word'; // word planets write the word itself
+        if (id === 'word' && !t.colorsSet) [c1.value, c2.value] = wordColors(t.text);
+        logos.replaceChildren(...LOGOS.map((l) => {
+          const b = el('button', { className: l === t.logo ? 'on' : '', textContent: l[0].toUpperCase() + l.slice(1) });
+          b.addEventListener('click', () => { t.logo = l; changed(); refresh(); });
+          return b;
+        }));
+        for (const b of quick.querySelectorAll('button[data-text]')) {
+          b.classList.toggle('on', t.mode !== 'brand' && t.text === b.dataset.text);
+        }
+        quick.querySelector('button[data-brand]')?.classList.toggle('on', t.mode === 'brand');
+      };
+      text.addEventListener('input', () => { t.text = text.value; t.mode = 'auto'; changed(); refresh(); });
+      brandName.addEventListener('input', () => { t.name = brandName.value.trim() || 'My Brand'; changed(); refresh(); });
+      c1.addEventListener('input', () => { t.c1 = c1.value; t.colorsSet = true; changed(); });
+      c2.addEventListener('input', () => { t.c2 = c2.value; t.colorsSet = true; changed(); });
+
+      for (const [group, items] of Object.entries(themeGroups())) {
+        const row = el('div', { className: 'chips' }, items.map((it) => {
+          const b = el('button', { textContent: it.label });
+          b.dataset.text = it.text;
+          b.addEventListener('click', () => { t.text = it.text; t.mode = 'auto'; text.value = it.text; changed(); refresh(); });
+          return b;
+        }));
+        quick.append(field(group, row));
+      }
+      const brandBtn = el('button', { textContent: 'My own brand' });
+      brandBtn.dataset.brand = '1';
+      brandBtn.addEventListener('click', () => { t.mode = 'brand'; text.value = ''; changed(); refresh(); });
+      quick.append(field('Brand', el('div', { className: 'chips' }, [brandBtn])));
+      refresh();
+
+      themeBox = el('div', { className: 'recipe' }, [
+        el('div', { className: 'recipe-title', textContent: 'What is your planet made of?' }),
+        field('Type anything', text, { output: result, hint: 'Try pizza, candy, blocks, neon, rainbow, galaxy, emoji… Any other word gets written all over your planet!' }),
+        quick,
+        brandFields,
+      ]);
+    }
+    const colorField = field(info.colorLabel, color);
+    colorField.hidden = p.type === 'theme';
+
     const explore = el('button', { className: 'primary explore', textContent: 'Explore planet' });
     explore.addEventListener('click', () => api.explore(p.id));
 
@@ -280,7 +348,8 @@ export function setupUI(system, api) {
       field('Name', nameRow(p.name, (v) => { p.name = v; changed(); editorTitle().textContent = v; })),
       field('Surface', types),
       recipe,
-      field(info.colorLabel, color),
+      themeBox,
+      colorField,
       field('Size', size.input, { output: size.out }),
       field('Distance from star', dist.input, { output: dist.out, hint: 'Closer planets zoom around faster, just like in our real solar system.' }),
       field('Tilt', tilt.input, { output: tilt.out, hint: 'Earth leans over about 23°. That is why we have seasons!' }),

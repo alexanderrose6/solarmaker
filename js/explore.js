@@ -6,7 +6,8 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createNoise3D, fbm, generateRingTexture, generateSurface, hexToRgb01, makeSurfaceSampler, mulberry32 } from './textures.js';
 import { createStarfield } from './starfield.js';
 import { starColor } from './sun.js';
-import { hasClouds, hasSea, isGassy } from './state.js';
+import { hasClouds, hasSea, isGassy, surfaceExtra } from './state.js';
+import { themeLabel, themeTraits } from './themes.js';
 
 // The sky comes from each planet's own air settings (thickness and color). No air = black sky, like our Moon.
 const FACTS = {
@@ -168,16 +169,17 @@ export class Explorer {
     const scene = (this.scene = new THREE.Scene());
 
     // ----- Ground height and color, from the planet's own surface math -----
-    const sampler = makeSurfaceSampler(type, planet.color, planet.seed, planet.custom);
+    const sampler = makeSurfaceSampler(type, planet.color, planet.seed, surfaceExtra(planet));
+    const traits = type === 'theme' ? themeTraits(planet.theme) : null;
     const detailNoise = createNoise3D(planet.seed + 77);
     const gassy = (this.gassy = isGassy(planet));
-    const amp = (type === 'custom' ? (gassy ? 0.006 : 0.035 + 0.06 * (planet.custom?.mountains ?? 0)) : HILLS[type]) * R;
+    const amp = (traits ? traits.hills : type === 'custom' ? (gassy ? 0.006 : 0.035 + 0.06 * (planet.custom?.mountains ?? 0)) : HILLS[type]) * R;
     const detailF = R * 0.08;
     const o = {};
     this.sample = (x, y, z) => {
       sampler(x, y, z, o);
       let e = o.elev;
-      if (!gassy) e += fbm(detailNoise, x * detailF, y * detailF, z * detailF, 3) * 0.06;
+      if (!gassy && !traits?.terrace) e += fbm(detailNoise, x * detailF, y * detailF, z * detailF, 3) * (traits ? 0.02 : 0.06);
       o.radius = R + e * amp;
       return o;
     };
@@ -200,6 +202,7 @@ export class Explorer {
 
     // ----- Where you land, then rocks and trees (keeping a little clearing where you land) -----
     const spawn = this.findSpawn(planet.seed);
+    this.spawnDir = spawn;
     this.addScenery(scene, type, planet, spawn);
 
     // ----- Light: the star, plus soft light from the sky so night is never pitch black -----
@@ -249,7 +252,7 @@ export class Explorer {
     // ----- Clouds overhead -----
     this.cloudMat = null;
     if (hasClouds(planet) && air > 0.05) {
-      const tex = cloudsTexture ?? generateSurface(type, planet.color, planet.seed, 1024, planet.custom).clouds;
+      const tex = cloudsTexture ?? generateSurface(type, planet.color, planet.seed, 1024, surfaceExtra(planet)).clouds;
       this.cloudMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
       scene.add(new THREE.Mesh(new THREE.SphereGeometry(R * 1.08, 128, 64), this.cloudMat));
     }
@@ -298,6 +301,7 @@ export class Explorer {
     this.update(0);
     if (air <= 0) return 'No air here, so the sky is black even in the daytime!';
     if (air >= 2.5) return 'Super thick air! Everything far away fades into the haze.';
+    if (type === 'theme') return `Welcome to your ${themeLabel(planet.theme)} planet!`;
     return FACTS[type];
   }
 
@@ -377,6 +381,7 @@ diffuseColor.rgb *= (0.72 + 0.56 * tri(vWPos * 0.35, bw)) * (0.8 + 0.4 * tri(vWP
     const clearing = Math.cos(9 / this.R); // nothing within ~9 steps of where you land
     if (this.gassy) return;
     const rnd = mulberry32(planet.seed + 5);
+    const traits = type === 'theme' ? themeTraits(planet.theme) : null;
     const up = new THREE.Vector3(0, 1, 0);
     const d = new THREE.Vector3(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const randomDir = () => {
@@ -388,6 +393,9 @@ diffuseColor.rgb *= (0.72 + 0.56 * tri(vWPos * 0.35, bw)) * (0.8 + 0.4 * tri(vWP
       q.multiply(new THREE.Quaternion().setFromAxisAngle(up, spin));
       mesh.setMatrixAt(i, m.compose(p.copy(dir).multiplyScalar(radius), q, s.setScalar(scale)));
     };
+
+    // Theme planets get their own props (gumballs, blocks) or none.
+    if (traits) return this.addThemeProps(scene, traits.props, rnd, randomDir, place);
 
     // Rocks (or ice chunks), colored like the ground they sit on.
     const ROCKS = 2600;
@@ -434,6 +442,29 @@ diffuseColor.rgb *= (0.72 + 0.56 * tri(vWPos * 0.35, bw)) * (0.8 + 0.4 * tri(vWP
     }
     trunks.count = crowns.count = n;
     scene.add(trunks, crowns);
+  }
+
+  addThemeProps(scene, props, rnd, randomDir, place) {
+    if (!props) return;
+    const COUNT = 2500;
+    const geo = props === 'blocks' ? new THREE.BoxGeometry(1.6, 1.6, 1.6).translate(0, 0.8, 0) : new THREE.SphereGeometry(1, 20, 12).translate(0, 0.7, 0);
+    const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: props === 'blocks' ? 0.9 : 0.25 }), COUNT);
+    const c = new THREE.Color();
+    let n = 0;
+    for (let i = 0; i < COUNT * 2 && n < COUNT; i++) {
+      const dir = randomDir();
+      const smp = this.sample(dir.x, dir.y, dir.z);
+      if (this.hasSea && smp.radius < this.R + 0.3) continue;
+      if (dir.dot(this.spawnDir) > Math.cos(9 / this.R)) continue;
+      const size = props === 'blocks' ? 1 : 0.5 + rnd() * 1.2;
+      place(mesh, n, dir, smp.radius - 0.05, size, rnd() * 6.28);
+      if (props === 'blocks') { const k = 0.8 + rnd() * 0.3; c.setRGB(smp.r * k, smp.g * k, smp.b * k, THREE.SRGBColorSpace); }
+      else c.setHSL(rnd(), 0.8, 0.6);
+      mesh.setColorAt(n, c);
+      n++;
+    }
+    mesh.count = n;
+    scene.add(mesh);
   }
 
   findSpawn(seed) {
