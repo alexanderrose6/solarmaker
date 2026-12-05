@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Solar System Maker</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- Three.js comes straight from a CDN, pinned to one version, so there is nothing to install. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="scene"></div>
+
+  <header id="title">
+    <input id="systemName" maxlength="40" spellcheck="false" aria-label="Solar system name">
+    <div class="sub">Solar System Maker</div>
+  </header>
+
+  <aside id="sidebar" class="panel">
+    <h2>Your star</h2>
+    <button id="starItem" class="item"></button>
+
+    <h2>Planets <span id="planetCount" class="count"></span></h2>
+    <ul id="planetList"></ul>
+    <div class="row">
+      <button id="addPlanet" class="primary">+ Add a planet</button>
+      <button id="surprisePlanet" title="Make a random planet">Surprise me</button>
+    </div>
+    <button id="resetSystem" class="quiet">Start over</button>
+  </aside>
+
+  <aside id="editor" class="panel" hidden>
+    <button id="editorClose" class="close" aria-label="Close">×</button>
+    <div id="editorBody"></div>
+  </aside>
+
+  <div id="timebar" class="panel">
+    <button id="pauseBtn" class="primary">Pause</button>
+    <label class="speed">Time speed
+      <input id="speed" type="range" min="0" max="100" value="50">
+      <output id="speedOut">1.0×</output>
+    </label>
+    <button id="wholeBtn">See whole system</button>
+    <button id="namesBtn">Hide names</button>
+  </div>
+
+  <div id="loading">Building your universe…</div>
+  <noscript>This game needs JavaScript turned on.</noscript>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

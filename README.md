@@ -1,0 +1,39 @@
+# Solar System Maker (name not picked yet)
+
+A 3D game in the web browser where you build your own solar system. Made by Theo and his dad Alex.
+
+**Step 1 (done):** make your own star and planets and watch them orbit.
+Next: fly down and walk around a planet, then design creatures that live there, then save and share.
+See [docs/DECISIONS.md](docs/DECISIONS.md) for the full plan.
+
+## How to play
+
+1. Open the **Terminal** app on the Mac.
+2. Paste this line and press Return (it starts a tiny web server for the game):
+
+   ```bash
+   cd ~/Documents/Projects/solar-system-game && python3 -m http.server 8765
+   ```
+
+3. Open this address in Safari or Chrome: <http://localhost:8765>
+4. When you're done, go back to Terminal and press **Control + C** to stop the server.
+
+You need internet the first time, because the 3D engine (Three.js) loads from the web.
+
+## Controls
+
+- **Drag** to spin the view. **Scroll** (or pinch) to zoom. **Right-drag** to slide sideways.
+- **Click a planet** (or its name) to fly to it and change it. Click **Your star** to change the star.
+- **+ Add a planet** makes a new one. **Surprise me** makes a random one.
+- **Space bar** pauses time. The **Time speed** slider speeds orbits up or slows them down.
+- Your solar system saves itself in this browser automatically.
+
+## What's in the folder
+
+- `index.html`, `style.css`: the page and how it looks.
+- `js/main.js`: the 3D world, the camera and the game loop.
+- `js/state.js`: the solar system data, random names, star colors, saving.
+- `js/sun.js`, `js/planet.js`: how the star and planets are drawn.
+- `js/textures.js`: paints every planet surface with math, so each one is unique.
+- `js/starfield.js`: the stars and the Milky Way in the background.
+- `js/ui.js`: the side panels.
